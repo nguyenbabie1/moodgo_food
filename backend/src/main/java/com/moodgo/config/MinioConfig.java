@@ -9,9 +9,14 @@ public class MinioConfig {
 
     @Bean
     public MinioClient minioClient(MinioProperties properties) {
-        return MinioClient.builder()
+        MinioClient.Builder builder = MinioClient.builder()
                 .endpoint(properties.endpoint())
-                .credentials(properties.accessKey(), properties.secretKey())
-                .build();
+                .credentials(properties.accessKey(), properties.secretKey());
+
+        if (properties.region() != null && !properties.region().isBlank()) {
+            builder.region(properties.region().trim());
+        }
+
+        return builder.build();
     }
 }

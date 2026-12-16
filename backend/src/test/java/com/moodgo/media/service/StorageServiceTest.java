@@ -140,4 +140,28 @@ class StorageServiceTest {
         assertThat(media.bytes()).isEqualTo(payload);
         assertThat(media.contentType()).isEqualTo("image/png");
     }
+
+    @Test
+    void uploadImageShouldSkipBucketCreationWhenAutoCreateIsDisabledForSupabaseS3() throws Exception {
+        MinioProperties supabaseProps = new MinioProperties(
+                "https://demo.storage.supabase.co/storage/v1/s3",
+                "s3-access-key",
+                "s3-secret-key",
+                "moodgo-media",
+                "ap-southeast-1",
+                false
+        );
+        StorageService supabaseStorage = new StorageService(minioClient, supabaseProps);
+        when(minioClient.putObject(any(PutObjectArgs.class))).thenReturn(mock(ObjectWriteResponse.class));
+
+        byte[] pngBytes = new byte[]{(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
+        MockMultipartFile pngFile = new MockMultipartFile("file", "menu.png", "image/png", pngBytes);
+
+        MediaUploadResponse res = supabaseStorage.uploadImage(pngFile);
+
+        assertThat(res.objectKey()).endsWith(".png");
+        verify(minioClient, never()).bucketExists(any(BucketExistsArgs.class));
+        verify(minioClient, never()).makeBucket(any(MakeBucketArgs.class));
+        verify(minioClient).putObject(any(PutObjectArgs.class));
+    }
 }

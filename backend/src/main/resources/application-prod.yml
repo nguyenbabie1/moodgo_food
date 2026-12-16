@@ -1,9 +1,15 @@
 # Production profile: fail-fast on missing secrets & disable public Swagger UI
+# Compatible with Supabase PostgreSQL + Supabase Storage (S3) + Upstash Redis + Render/VPS
 spring:
   datasource:
     url: ${SPRING_DATASOURCE_URL}
     username: ${SPRING_DATASOURCE_USERNAME}
     password: ${SPRING_DATASOURCE_PASSWORD}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:5}
+      minimum-idle: ${DB_POOL_MIN_IDLE:1}
+  flyway:
+    baseline-on-migrate: ${FLYWAY_BASELINE_ON_MIGRATE:false}
 
 app:
   jwt:
@@ -13,6 +19,8 @@ app:
     access-key: ${MINIO_ROOT_USER}
     secret-key: ${MINIO_ROOT_PASSWORD}
     bucket: ${MINIO_BUCKET:moodgo-media}
+    region: ${MINIO_REGION:}
+    auto-create-bucket: ${MINIO_AUTO_CREATE_BUCKET:false}
 
 springdoc:
   api-docs:

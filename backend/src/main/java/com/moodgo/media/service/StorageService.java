@@ -138,6 +138,10 @@ public class StorageService {
         if (bucketReady.get()) {
             return;
         }
+        if (!minioProperties.isAutoCreateBucket()) {
+            bucketReady.set(true);
+            return;
+        }
         String bucket = minioProperties.bucket();
         try {
             boolean exists = minioClient.bucketExists(

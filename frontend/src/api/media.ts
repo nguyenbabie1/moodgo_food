@@ -10,9 +10,21 @@ export interface UploadedMedia {
 
 const SAFE_MEDIA_KEY_PATTERN = /^[a-zA-Z0-9._/-]+$/;
 
+function resolveApiMediaBase(): string {
+  const rawBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
+  if (!rawBaseUrl) {
+    return '/api/media';
+  }
+  const normalized = rawBaseUrl.replace(/\/+$/, '');
+  if (normalized.endsWith('/api')) {
+    return `${normalized}/media`;
+  }
+  return `${normalized}/api/media`;
+}
+
 /**
- * Resolves a MinIO object key, relative `/api/media/...` path, or external `https://` URL
- * into a safe browser-loadable image URL.
+ * Resolves a MinIO/Supabase S3 object key, relative `/api/media/...` path, or external `https://` URL
+ * into a safe browser-loadable image URL (works in both local Vite proxy & cross-origin Vercel/Render).
  */
 export function resolveMediaUrl(keyOrUrl?: string | null): string | null {
   if (!keyOrUrl) return null;
@@ -23,9 +35,13 @@ export function resolveMediaUrl(keyOrUrl?: string | null): string | null {
     return sanitizeExternalUrl(trimmed);
   }
 
+  const mediaBase = resolveApiMediaBase();
+
   if (trimmed.startsWith('/api/media/')) {
     if (trimmed.includes('..')) return null;
-    return trimmed;
+    const keyPart = trimmed.slice('/api/media/'.length);
+    if (!keyPart || !SAFE_MEDIA_KEY_PATTERN.test(keyPart)) return null;
+    return `${mediaBase}/${keyPart}`;
   }
 
   // Block unsafe protocols like http:, javascript:, data:, vbscript:
@@ -42,7 +58,7 @@ export function resolveMediaUrl(keyOrUrl?: string | null): string | null {
     return null;
   }
 
-  return `/api/media/${normalizedKey}`;
+  return `${mediaBase}/${normalizedKey}`;
 }
 
 export async function uploadMediaApi(file: File): Promise<UploadedMedia> {
