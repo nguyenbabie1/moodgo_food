@@ -98,6 +98,22 @@ public class PlaceController {
         return ResponseEntity.ok(ApiResponse.ok("Lấy danh sách thẻ ngữ cảnh thành công", tags));
     }
 
+    @PostMapping("/places/suggest")
+    @PreAuthorize("hasAnyRole('USER','ADMIN')")
+    @Operation(
+            summary = "Suggest a new community place (creates PENDING place awaiting Admin approval)",
+            security = @SecurityRequirement(name = "bearerAuth")
+    )
+    public ResponseEntity<ApiResponse<PlaceSummaryResponse>> suggestPlace(
+            @Valid @RequestBody PlaceUpsertRequest request,
+            @AuthenticationPrincipal UserPrincipal principal
+    ) {
+        UUID userId = principal != null ? principal.getId() : null;
+        PlaceSummaryResponse suggested = placeService.suggestPlace(request, userId);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.ok("Đề xuất địa điểm mới thành công. Địa điểm đang chờ quản trị viên duyệt.", suggested));
+    }
+
     @PostMapping("/places")
     @PreAuthorize("hasRole('ADMIN')")
     @Operation(

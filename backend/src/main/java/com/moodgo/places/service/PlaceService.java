@@ -6,6 +6,7 @@ import com.moodgo.places.dto.PlaceSummaryResponse;
 import com.moodgo.places.dto.PlaceTagDto;
 import com.moodgo.places.dto.PlaceUpsertRequest;
 import com.moodgo.places.entity.PlaceCategory;
+import com.moodgo.places.entity.PlaceStatus;
 import com.moodgo.places.repository.ContextTagRepository;
 import com.moodgo.places.repository.PlaceRow;
 import com.moodgo.places.repository.PlaceSpatialRepository;
@@ -119,6 +120,56 @@ public class PlaceService {
             placeSpatialRepository.replacePlaceTags(placeId, request.tagCodes());
         }
         return getById(placeId, null, null);
+    }
+
+    @Transactional
+    public PlaceSummaryResponse suggestPlace(PlaceUpsertRequest request, UUID userId) {
+        validateUpsertRequest(request);
+        UUID placeId = placeSpatialRepository.insertPlace(request, userId, PlaceStatus.PENDING);
+        if (request.tagCodes() != null) {
+            placeSpatialRepository.replacePlaceTags(placeId, request.tagCodes());
+        }
+        PlaceRow row = placeSpatialRepository.findByIdWithCoordinates(placeId, null, null, false)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy địa điểm vừa đề xuất với ID: " + placeId));
+        return enrichPlaceRow(row);
+    }
+
+    @Transactional(readOnly = true)
+    public List<PlaceSummaryResponse> listPendingPlaces() {
+        List<PlaceRow> rows = placeSpatialRepository.findByStatusOrderByCreatedAtDesc(PlaceStatus.PENDING.name());
+        if (rows.isEmpty()) {
+            return Collections.emptyList();
+        }
+        ZonedDateTime nowHanoi = ZonedDateTime.now(clock).withZoneSameInstant(HANOI_ZONE);
+        List<UUID> placeIds = rows.stream().map(PlaceRow::id).toList();
+        Map<UUID, List<PlaceTagDto>> tagsByPlaceId = placeSpatialRepository.findTagsByPlaceIds(placeIds);
+        return rows.stream()
+                .map(row -> toSummaryResponse(
+                        row,
+                        isOpenAt(row.openHoursJson(), nowHanoi),
+                        tagsByPlaceId.getOrDefault(row.id(), Collections.emptyList())
+                ))
+                .toList();
+    }
+
+    @Transactional
+    public PlaceSummaryResponse approvePlace(UUID id) {
+        return transitionPlaceStatus(id, PlaceStatus.ACTIVE);
+    }
+
+    @Transactional
+    public PlaceSummaryResponse rejectPlace(UUID id) {
+        return transitionPlaceStatus(id, PlaceStatus.REJECTED);
+    }
+
+    private PlaceSummaryResponse transitionPlaceStatus(UUID id, PlaceStatus targetStatus) {
+        int updated = placeSpatialRepository.updateStatus(id, targetStatus.name());
+        if (updated == 0) {
+            throw new ResourceNotFoundException("Không tìm thấy địa điểm với ID: " + id);
+        }
+        PlaceRow row = placeSpatialRepository.findByIdWithCoordinates(id, null, null, false)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy địa điểm với ID: " + id));
+        return enrichPlaceRow(row);
     }
 
     @Transactional

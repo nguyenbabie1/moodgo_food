@@ -5,6 +5,7 @@ import com.moodgo.places.dto.PlaceSummaryResponse;
 import com.moodgo.places.dto.PlaceTagDto;
 import com.moodgo.places.dto.PlaceUpsertRequest;
 import com.moodgo.places.entity.PlaceCategory;
+import com.moodgo.places.entity.PlaceStatus;
 import com.moodgo.places.repository.ContextTagRepository;
 import com.moodgo.places.repository.PlaceRow;
 import com.moodgo.places.repository.PlaceSpatialRepository;
@@ -236,6 +237,78 @@ class PlaceServiceTest {
         assertThat(result.id()).isEqualTo(placeId);
         assertThat(result.status()).isEqualTo("ARCHIVED");
         verify(placeSpatialRepository).findByIdWithCoordinates(placeId, null, null, false);
+    }
+
+    @Test
+    void suggestPlaceShouldPersistWithPendingStatusAndReplaceTags() {
+        UUID userId = UUID.randomUUID();
+        UUID suggestedId = UUID.randomUUID();
+        PlaceUpsertRequest request = sampleUpsertRequest("https://maps.google.com/?q=21.0285,105.8542", 35000, 70000);
+        PlaceRow pendingRow = samplePlaceRowWithStatus(suggestedId, request.name(), "PENDING");
+
+        when(placeSpatialRepository.insertPlace(request, userId, PlaceStatus.PENDING)).thenReturn(suggestedId);
+        when(placeSpatialRepository.findByIdWithCoordinates(suggestedId, null, null, false))
+                .thenReturn(Optional.of(pendingRow));
+        when(placeSpatialRepository.findTagsByPlaceIds(List.of(suggestedId)))
+                .thenReturn(Map.of(suggestedId, List.of(
+                        new PlaceTagDto("MOOD_CHILL", "MOOD", "Chill thư giãn", BigDecimal.ONE)
+                )));
+
+        PlaceSummaryResponse result = placeService.suggestPlace(request, userId);
+
+        assertThat(result.id()).isEqualTo(suggestedId);
+        assertThat(result.status()).isEqualTo("PENDING");
+        assertThat(result.tags()).hasSize(1);
+        verify(placeSpatialRepository).insertPlace(request, userId, PlaceStatus.PENDING);
+        verify(placeSpatialRepository).replacePlaceTags(suggestedId, List.of("MOOD_CHILL"));
+    }
+
+    @Test
+    void approveAndRejectPlaceShouldTransitionStatusOrThrowNotFound() {
+        UUID placeId = UUID.randomUUID();
+        UUID missingId = UUID.randomUUID();
+        PlaceRow activeRow = samplePlaceRowWithStatus(placeId, "Quán Đề Xuất", "ACTIVE");
+        PlaceRow rejectedRow = samplePlaceRowWithStatus(placeId, "Quán Đề Xuất", "REJECTED");
+
+        when(placeSpatialRepository.updateStatus(placeId, "ACTIVE")).thenReturn(1);
+        when(placeSpatialRepository.updateStatus(placeId, "REJECTED")).thenReturn(1);
+        when(placeSpatialRepository.updateStatus(missingId, "ACTIVE")).thenReturn(0);
+        when(placeSpatialRepository.findByIdWithCoordinates(placeId, null, null, false))
+                .thenReturn(Optional.of(activeRow), Optional.of(rejectedRow));
+        when(placeSpatialRepository.findTagsByPlaceIds(List.of(placeId)))
+                .thenReturn(Map.of());
+
+        PlaceSummaryResponse approved = placeService.approvePlace(placeId);
+        assertThat(approved.status()).isEqualTo("ACTIVE");
+
+        PlaceSummaryResponse rejected = placeService.rejectPlace(placeId);
+        assertThat(rejected.status()).isEqualTo("REJECTED");
+
+        assertThatThrownBy(() -> placeService.approvePlace(missingId))
+                .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    private PlaceRow samplePlaceRowWithStatus(UUID id, String name, String status) {
+        return new PlaceRow(
+                id,
+                name,
+                PlaceCategory.DRINK.name(),
+                21.0285,
+                105.8542,
+                null,
+                "39 Nguyễn Hữu Huân, Hoàn Kiếm, Hà Nội",
+                "Hoàn Kiếm",
+                Map.of("default", Map.of("open", "08:00", "close", "22:00")),
+                40000,
+                80000,
+                0,
+                5000,
+                "https://maps.google.com/?q=21.0285,105.8542",
+                null,
+                new BigDecimal("4.60"),
+                0,
+                status
+        );
     }
 
     private PlaceRow samplePlaceRow(UUID id, String name, Double distanceKm, Map<String, Object> openHoursJson) {
