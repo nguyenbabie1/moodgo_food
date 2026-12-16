@@ -75,12 +75,23 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET,
                                 "/api/weather/**",
                                 "/api/places/**",
-                                "/api/context-tags"
+                                "/api/context-tags",
+                                "/api/media/**",
+                                "/api/day-plans/shared/*"
                         ).permitAll()
                         .requestMatchers(HttpMethod.POST,
                                 "/api/recommendations",
-                                "/api/recommendations/quick-pick"
+                                "/api/recommendations/quick-pick",
+                                "/api/day-plans/generate",
+                                "/api/day-plans/swap-preview"
                         ).permitAll()
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/places/suggest",
+                                "/api/places/*/price-updates",
+                                "/api/places/*/price-updates/confirm",
+                                "/api/media/upload"
+                        ).authenticated()
+                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/places/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/places/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PATCH, "/api/places/**").hasRole("ADMIN")
