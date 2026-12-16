@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.moodgo.places.dto.PlaceTagDto;
 import com.moodgo.places.dto.PlaceUpsertRequest;
 import com.moodgo.places.entity.PlaceCategory;
+import com.moodgo.places.entity.PlaceStatus;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.RowMapper;
@@ -133,6 +134,41 @@ public class PlaceSpatialRepository {
         return rows.stream().findFirst();
     }
 
+    public List<PlaceRow> findByIdsWithCoordinates(Collection<UUID> ids, boolean activeOnly) {
+        if (ids == null || ids.isEmpty()) {
+            return Collections.emptyList();
+        }
+        String statusClause = activeOnly ? " AND p.status = 'ACTIVE'" : "";
+        String sql = """
+                SELECT p.id,
+                       p.name,
+                       p.category,
+                       ST_Y(p.location::geometry) AS latitude,
+                       ST_X(p.location::geometry) AS longitude,
+                       NULL::double precision AS distance_km,
+                       p.address,
+                       p.district,
+                       p.open_hours_json::text AS open_hours_json,
+                       p.avg_price_min,
+                       p.avg_price_max,
+                       p.entrance_fee,
+                       p.parking_fee,
+                       p.google_maps_url,
+                       p.cover_image_key,
+                       p.avg_rating,
+                       p.review_count,
+                       p.status
+                FROM places p
+                WHERE p.id IN (:ids)%s
+                """.formatted(statusClause);
+
+        return jdbcTemplate.query(
+                sql,
+                new MapSqlParameterSource("ids", ids),
+                placeRowMapper()
+        );
+    }
+
     public Map<UUID, List<PlaceTagDto>> findTagsByPlaceIds(Collection<UUID> placeIds) {
         if (placeIds == null || placeIds.isEmpty()) {
             return Collections.emptyMap();
@@ -168,6 +204,11 @@ public class PlaceSpatialRepository {
     }
 
     public UUID insertPlace(PlaceUpsertRequest request, UUID createdBy) {
+        return insertPlace(request, createdBy, PlaceStatus.ACTIVE);
+    }
+
+    public UUID insertPlace(PlaceUpsertRequest request, UUID createdBy, PlaceStatus status) {
+        PlaceStatus effectiveStatus = status != null ? status : PlaceStatus.ACTIVE;
         String sql = """
                 INSERT INTO places (
                     name, category, location, address, district, open_hours_json,
@@ -178,15 +219,84 @@ public class PlaceSpatialRepository {
                     :name, :category, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography,
                     :address, :district, CAST(:openHoursJson AS jsonb),
                     :avgPriceMin, :avgPriceMax, :entranceFee, :parkingFee,
-                    :googleMapsUrl, :coverImageKey, 'ACTIVE', :createdBy
+                    :googleMapsUrl, :coverImageKey, :status, :createdBy
                 )
                 RETURNING id
                 """;
 
         MapSqlParameterSource params = buildUpsertParams(request)
+                .addValue("status", effectiveStatus.name())
                 .addValue("createdBy", createdBy);
 
         return jdbcTemplate.queryForObject(sql, params, UUID.class);
+    }
+
+    public List<PlaceRow> findByStatusOrderByCreatedAtDesc(String status) {
+        String sql = """
+                SELECT p.id,
+                       p.name,
+                       p.category,
+                       ST_Y(p.location::geometry) AS latitude,
+                       ST_X(p.location::geometry) AS longitude,
+                       NULL::double precision AS distance_km,
+                       p.address,
+                       p.district,
+                       p.open_hours_json::text AS open_hours_json,
+                       p.avg_price_min,
+                       p.avg_price_max,
+                       p.entrance_fee,
+                       p.parking_fee,
+                       p.google_maps_url,
+                       p.cover_image_key,
+                       p.avg_rating,
+                       p.review_count,
+                       p.status
+                FROM places p
+                WHERE p.status = :status
+                ORDER BY p.created_at DESC
+                """;
+
+        return jdbcTemplate.query(
+                sql,
+                new MapSqlParameterSource("status", status),
+                placeRowMapper()
+        );
+    }
+
+    public int updateStatus(UUID id, String status) {
+        return jdbcTemplate.update(
+                "UPDATE places SET status = :status WHERE id = :id",
+                new MapSqlParameterSource()
+                        .addValue("id", id)
+                        .addValue("status", status)
+        );
+    }
+
+    public int updateAggregatedPricing(
+            UUID placeId,
+            int entranceFee,
+            int parkingFee,
+            int avgPriceMin,
+            int avgPriceMax
+    ) {
+        String sql = """
+                UPDATE places
+                SET entrance_fee = :entranceFee,
+                    parking_fee = :parkingFee,
+                    avg_price_min = :avgPriceMin,
+                    avg_price_max = :avgPriceMax
+                WHERE id = :placeId
+                """;
+
+        return jdbcTemplate.update(
+                sql,
+                new MapSqlParameterSource()
+                        .addValue("placeId", placeId)
+                        .addValue("entranceFee", Math.max(0, entranceFee))
+                        .addValue("parkingFee", Math.max(0, parkingFee))
+                        .addValue("avgPriceMin", Math.max(0, avgPriceMin))
+                        .addValue("avgPriceMax", Math.max(Math.max(0, avgPriceMin), avgPriceMax))
+        );
     }
 
     public int updatePlace(UUID id, PlaceUpsertRequest request) {
