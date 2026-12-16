@@ -1,0 +1,277 @@
+package com.moodgo.places.service;
+
+import com.moodgo.common.exception.ResourceNotFoundException;
+import com.moodgo.places.dto.ContextTagResponse;
+import com.moodgo.places.dto.PlaceSummaryResponse;
+import com.moodgo.places.dto.PlaceTagDto;
+import com.moodgo.places.dto.PlaceUpsertRequest;
+import com.moodgo.places.entity.PlaceCategory;
+import com.moodgo.places.repository.ContextTagRepository;
+import com.moodgo.places.repository.PlaceRow;
+import com.moodgo.places.repository.PlaceSpatialRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.DayOfWeek;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.UUID;
+
+@Service
+public class PlaceService {
+
+    public static final ZoneId HANOI_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
+    private static final int MAX_LIMIT = 100;
+    private static final double MIN_RADIUS_KM = 0.1;
+    private static final double MAX_RADIUS_KM = 50.0;
+    private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("H:mm");
+
+    private final PlaceSpatialRepository placeSpatialRepository;
+    private final ContextTagRepository contextTagRepository;
+    private final Clock clock;
+
+    @Autowired
+    public PlaceService(
+            PlaceSpatialRepository placeSpatialRepository,
+            ContextTagRepository contextTagRepository
+    ) {
+        this(placeSpatialRepository, contextTagRepository, Clock.system(HANOI_ZONE));
+    }
+
+    public PlaceService(
+            PlaceSpatialRepository placeSpatialRepository,
+            ContextTagRepository contextTagRepository,
+            Clock clock
+    ) {
+        this.placeSpatialRepository = placeSpatialRepository;
+        this.contextTagRepository = contextTagRepository;
+        this.clock = clock;
+    }
+
+    @Transactional(readOnly = true)
+    public List<PlaceSummaryResponse> findNearby(
+            double latitude,
+            double longitude,
+            double radiusKm,
+            PlaceCategory category,
+            Integer maxBudget,
+            boolean openNowOnly,
+            int limit
+    ) {
+        int safeLimit = Math.max(1, Math.min(limit, MAX_LIMIT));
+        double safeRadiusKm = Math.max(MIN_RADIUS_KM, Math.min(radiusKm, MAX_RADIUS_KM));
+        double radiusMeters = safeRadiusKm * 1000.0;
+        int queryLimit = openNowOnly ? Math.min(safeLimit * 3, 200) : safeLimit;
+
+        List<PlaceRow> rows = placeSpatialRepository.findNearby(
+                latitude, longitude, radiusMeters, category, maxBudget, queryLimit
+        );
+        if (rows.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        ZonedDateTime nowHanoi = ZonedDateTime.now(clock).withZoneSameInstant(HANOI_ZONE);
+        List<PlaceRow> filteredRows = openNowOnly
+                ? rows.stream()
+                .filter(row -> isOpenAt(row.openHoursJson(), nowHanoi))
+                .limit(safeLimit)
+                .toList()
+                : rows.stream().limit(safeLimit).toList();
+
+        if (filteredRows.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        List<UUID> placeIds = filteredRows.stream().map(PlaceRow::id).toList();
+        Map<UUID, List<PlaceTagDto>> tagsByPlaceId = placeSpatialRepository.findTagsByPlaceIds(placeIds);
+
+        return filteredRows.stream()
+                .map(row -> toSummaryResponse(
+                        row,
+                        isOpenAt(row.openHoursJson(), nowHanoi),
+                        tagsByPlaceId.getOrDefault(row.id(), Collections.emptyList())
+                ))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public PlaceSummaryResponse getById(UUID id, Double latitude, Double longitude) {
+        PlaceRow row = placeSpatialRepository.findByIdWithCoordinates(id, latitude, longitude)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy địa điểm với ID: " + id));
+
+        return enrichPlaceRow(row);
+    }
+
+    @Transactional
+    public PlaceSummaryResponse createPlace(PlaceUpsertRequest request, UUID createdBy) {
+        validateUpsertRequest(request);
+        UUID placeId = placeSpatialRepository.insertPlace(request, createdBy);
+        if (request.tagCodes() != null) {
+            placeSpatialRepository.replacePlaceTags(placeId, request.tagCodes());
+        }
+        return getById(placeId, null, null);
+    }
+
+    @Transactional
+    public PlaceSummaryResponse updatePlace(UUID id, PlaceUpsertRequest request) {
+        validateUpsertRequest(request);
+        int updated = placeSpatialRepository.updatePlace(id, request);
+        if (updated == 0) {
+            throw new ResourceNotFoundException("Không tìm thấy địa điểm với ID: " + id);
+        }
+        if (request.tagCodes() != null) {
+            placeSpatialRepository.replacePlaceTags(id, request.tagCodes());
+        }
+        PlaceRow row = placeSpatialRepository.findByIdWithCoordinates(id, null, null, false)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy địa điểm với ID: " + id));
+        return enrichPlaceRow(row);
+    }
+
+    private PlaceSummaryResponse enrichPlaceRow(PlaceRow row) {
+        ZonedDateTime nowHanoi = ZonedDateTime.now(clock).withZoneSameInstant(HANOI_ZONE);
+        Map<UUID, List<PlaceTagDto>> tagsByPlaceId = placeSpatialRepository.findTagsByPlaceIds(List.of(row.id()));
+
+        return toSummaryResponse(
+                row,
+                isOpenAt(row.openHoursJson(), nowHanoi),
+                tagsByPlaceId.getOrDefault(row.id(), Collections.emptyList())
+        );
+    }
+
+    @Transactional
+    public void deletePlace(UUID id) {
+        int archived = placeSpatialRepository.archivePlace(id);
+        if (archived == 0) {
+            throw new ResourceNotFoundException("Không tìm thấy địa điểm với ID: " + id);
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public List<ContextTagResponse> listContextTags() {
+        return contextTagRepository.findAllByOrderByGroupTypeAscIdAsc().stream()
+                .map(ContextTagResponse::from)
+                .toList();
+    }
+
+    public boolean isOpenAt(Map<String, Object> openHoursJson, ZonedDateTime dateTime) {
+        if (openHoursJson == null || openHoursJson.isEmpty()) {
+            return false;
+        }
+
+        Map<?, ?> schedule = resolveScheduleMap(openHoursJson, dateTime.getDayOfWeek());
+        if (schedule == null) {
+            return false;
+        }
+
+        Object openObj = schedule.get("open");
+        Object closeObj = schedule.get("close");
+        if (!(openObj instanceof String openStr) || !(closeObj instanceof String closeStr)) {
+            return false;
+        }
+
+        String openTrimmed = openStr.trim();
+        String closeTrimmed = closeStr.trim();
+        if ("24:00".equals(closeTrimmed) && ("00:00".equals(openTrimmed) || "0:00".equals(openTrimmed))) {
+            return true;
+        }
+
+        LocalTime openTime = parseTime(openTrimmed);
+        LocalTime closeTime = "24:00".equals(closeTrimmed) ? LocalTime.MAX : parseTime(closeTrimmed);
+        if (openTime == null || closeTime == null) {
+            return false;
+        }
+
+        if (openTime.equals(closeTime)) {
+            return true;
+        }
+
+        LocalTime currentTime = dateTime.toLocalTime();
+        if (openTime.isBefore(closeTime)) {
+            return !currentTime.isBefore(openTime) && currentTime.isBefore(closeTime);
+        }
+        // Overnight schedule (e.g. 18:00 - 02:00)
+        return !currentTime.isBefore(openTime) || currentTime.isBefore(closeTime);
+    }
+
+    private Map<?, ?> resolveScheduleMap(Map<String, Object> openHoursJson, DayOfWeek dayOfWeek) {
+        if (openHoursJson.containsKey("open") && openHoursJson.containsKey("close")) {
+            return openHoursJson;
+        }
+        String dayKey = dayOfWeek.name().substring(0, 3).toLowerCase(Locale.ROOT);
+        Object dayValue = openHoursJson.get(dayKey);
+        if (dayValue instanceof Map<?, ?> dayMap) {
+            return dayMap;
+        }
+        Object defaultValue = openHoursJson.get("default");
+        if (defaultValue instanceof Map<?, ?> defaultMap) {
+            return defaultMap;
+        }
+        return null;
+    }
+
+    private LocalTime parseTime(String raw) {
+        try {
+            return LocalTime.parse(raw, TIME_FORMATTER);
+        } catch (DateTimeParseException ex) {
+            return null;
+        }
+    }
+
+    private void validateUpsertRequest(PlaceUpsertRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("Dữ liệu địa điểm không được để trống");
+        }
+        if (request.avgPriceMin() != null && request.avgPriceMax() != null
+                && request.avgPriceMax() < request.avgPriceMin()) {
+            throw new IllegalArgumentException("Giá tối đa phải lớn hơn hoặc bằng giá tối thiểu");
+        }
+        if (request.googleMapsUrl() != null && !request.googleMapsUrl().isBlank()) {
+            String trimmed = request.googleMapsUrl().trim();
+            if (!trimmed.startsWith("https://") || trimmed.contains(" ")) {
+                throw new IllegalArgumentException("Google Maps URL phải bắt đầu bằng https://");
+            }
+        }
+    }
+
+    private PlaceSummaryResponse toSummaryResponse(
+            PlaceRow row,
+            boolean openNow,
+            List<PlaceTagDto> tags
+    ) {
+        Double roundedDistance = row.distanceKm() != null
+                ? Math.round(row.distanceKm() * 100.0) / 100.0
+                : null;
+
+        return new PlaceSummaryResponse(
+                row.id(),
+                row.name(),
+                row.category(),
+                row.latitude(),
+                row.longitude(),
+                roundedDistance,
+                row.address(),
+                row.district(),
+                row.openHoursJson(),
+                openNow,
+                row.avgPriceMin(),
+                row.avgPriceMax(),
+                row.entranceFee(),
+                row.parkingFee(),
+                row.googleMapsUrl(),
+                row.coverImageKey(),
+                row.avgRating(),
+                row.reviewCount(),
+                row.status(),
+                tags
+        );
+    }
+}
