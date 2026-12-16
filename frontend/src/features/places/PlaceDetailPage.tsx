@@ -4,12 +4,10 @@ import { m } from 'framer-motion';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  ArrowUpRight,
   BadgeCheck,
   Clock,
-  Database,
-  ExternalLink,
   MapPin,
-  Sparkles,
   Star,
   WifiOff,
 } from 'lucide-react';
@@ -92,9 +90,9 @@ export function PlaceDetailPage() {
         </p>
         <Link
           to="/"
-          className="mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-brand-strong px-5 text-sm font-semibold text-white"
+          className="btn-glass-accent mt-5 inline-flex min-h-[44px] items-center gap-2 rounded-full px-5 text-sm font-semibold"
         >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          <ArrowLeft className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" />
           Quay lại Khám phá
         </Link>
       </div>
@@ -120,24 +118,19 @@ export function PlaceDetailPage() {
     <div className="space-y-6">
       {/* Top Back Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2.5">
           <Link
             to="/"
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-line-subtle bg-surface px-3.5 text-sm font-semibold text-ink-primary shadow-mg-sm transition-colors hover:border-line-strong hover:bg-subtle"
+            className="btn-glass-light inline-flex min-h-[40px] items-center gap-2 rounded-full px-4 text-sm font-medium"
           >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            Quay lại danh sách
+            <ArrowLeft className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" />
+            Quay lại
           </Link>
 
-          {place.source === 'api' ? (
-            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
-              <Database className="h-3 w-3" aria-hidden="true" />
-              Dữ liệu thực tế (PostGIS)
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800">
-              <WifiOff className="h-3 w-3" aria-hidden="true" />
-              Chế độ xem trước offline
+          {place.source !== 'api' && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-status-warning-border bg-status-warning-bg px-3 py-1 text-[11px] font-medium text-status-warning backdrop-blur-md">
+              <WifiOff className="h-3 w-3" strokeWidth={1.6} aria-hidden="true" />
+              Xem trước offline
             </span>
           )}
         </div>
@@ -148,10 +141,10 @@ export function PlaceDetailPage() {
             target="_blank"
             rel="noopener noreferrer"
             whileTap={{ scale: 0.97 }}
-            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-brand-strong px-4 text-sm font-semibold text-white shadow-mg-sm transition-opacity hover:opacity-95"
+            className="btn-glass-accent inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-4 text-sm font-semibold"
           >
-            <ExternalLink className="h-4 w-4" aria-hidden="true" />
             <span>Chỉ đường Google Maps</span>
+            <ArrowUpRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
           </m.a>
         )}
       </div>
@@ -161,7 +154,7 @@ export function PlaceDetailPage() {
         {/* Left 7 cols */}
         <div className="space-y-6 lg:col-span-7">
           {/* Hero Card */}
-          <article className="overflow-hidden rounded-2xl border border-line-subtle bg-surface shadow-mg-card">
+          <article className="overflow-hidden rounded-3xl border border-line-subtle bg-surface text-ink-primary shadow-mg-card backdrop-blur-2xl">
             <div className="relative aspect-[16/9] w-full bg-subtle">
               {!imgFailed ? (
                 <img
@@ -172,21 +165,18 @@ export function PlaceDetailPage() {
                 />
               ) : (
                 <div className="flex h-full w-full flex-col items-center justify-center bg-subtle p-6 text-center">
-                  <MapPin className="mb-2 h-10 w-10 text-brand-strong" aria-hidden="true" />
-                  <p className="font-heading text-base font-bold text-ink-primary">
+                  <MapPin className="mb-2 h-8 w-8 text-ink-muted" strokeWidth={1.5} aria-hidden="true" />
+                  <p className="font-heading text-base font-semibold text-ink-secondary">
                     {place.name}
                   </p>
                 </div>
               )}
 
-              <span
-                className={`absolute left-4 top-4 rounded-full px-3 py-1 text-xs font-semibold backdrop-blur-md ${categoryInfo.badgeBg}`}
-              >
+              <span className="absolute left-4 top-4 rounded-full border border-white/20 bg-slate-950/35 px-3 py-1 text-xs font-medium text-white/95 backdrop-blur-md">
                 {categoryInfo.label}
               </span>
-              <span className="absolute right-4 top-4 inline-flex items-center gap-1 rounded-full bg-slate-900/75 px-3 py-1 font-mono text-xs font-semibold text-white tabular-nums backdrop-blur-md">
-                <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                Cách bạn {distanceKm.toFixed(1)} km
+              <span className="absolute right-4 top-4 rounded-full border border-white/20 bg-slate-950/35 px-3 py-1 font-mono text-xs font-medium text-white/95 tabular-nums backdrop-blur-md">
+                {distanceKm.toFixed(1)} km
               </span>
             </div>
 
@@ -197,44 +187,43 @@ export function PlaceDetailPage() {
                     {place.name}
                   </h1>
                   <p className="flex items-center gap-1.5 text-sm text-ink-secondary">
-                    <MapPin className="h-4 w-4 shrink-0 text-brand-strong" aria-hidden="true" />
+                    <MapPin className="h-4 w-4 shrink-0 text-ink-muted" strokeWidth={1.5} aria-hidden="true" />
                     {place.address}
                   </p>
                 </div>
 
-                <div className="inline-flex items-center gap-1.5 rounded-xl border border-line-subtle bg-subtle px-3 py-1.5">
-                  <Star className="h-4 w-4 fill-amber-400 text-amber-500" aria-hidden="true" />
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-line-subtle bg-white/10 px-3 py-1.5 backdrop-blur-md">
+                  <Star className="h-4 w-4 fill-amber-400/90 text-amber-400" strokeWidth={1.5} aria-hidden="true" />
                   <span className="font-mono text-sm font-semibold text-ink-primary tabular-nums">
                     {place.rating.toFixed(1)}
                   </span>
                   <span className="text-xs text-ink-muted">
-                    ({place.reviewCount} đánh giá)
+                    ({place.reviewCount})
                   </span>
                 </div>
               </div>
 
               {/* Open Hours + Context Tags */}
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-status-success-border bg-status-success-bg px-3 py-1 text-xs font-semibold text-status-success">
-                  <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+              <div className="flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-status-success-border bg-status-success-bg px-3 py-1 font-medium text-status-success">
+                  <Clock className="h-3.5 w-3.5" strokeWidth={1.5} aria-hidden="true" />
                   {place.openHours}
                 </span>
 
                 {place.contextTags.map((tag) => (
                   <span
                     key={tag.label}
-                    className="inline-flex items-center rounded-full border border-line-subtle bg-subtle px-3 py-1 text-xs font-medium text-ink-secondary"
+                    className="inline-flex items-center rounded-full border border-line-subtle bg-white/10 px-3 py-1 font-medium text-ink-secondary"
                   >
                     {tag.label}
                   </span>
                 ))}
               </div>
 
-              {/* Reason Strip */}
-              <div className="flex items-start gap-2.5 rounded-xl border border-line-subtle bg-subtle px-4 py-3 text-sm font-medium text-ink-primary">
-                <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-brand-strong" aria-hidden="true" />
-                <span>{place.reason}</span>
-              </div>
+              {/* Editorial Contextual Note */}
+              <p className="border-l-2 border-[var(--brand-primary)]/40 pl-3.5 text-sm font-medium leading-relaxed text-ink-primary">
+                {place.reason}
+              </p>
 
               <p className="text-sm leading-relaxed text-ink-secondary">
                 {place.description}
@@ -245,10 +234,10 @@ export function PlaceDetailPage() {
           {/* Reviews Section */}
           <section
             aria-label="Đánh giá từ cộng đồng"
-            className="rounded-2xl border border-line-subtle bg-surface p-5 shadow-mg-card sm:p-6"
+            className="rounded-3xl border border-line-subtle bg-surface p-5 text-ink-primary shadow-mg-card backdrop-blur-2xl sm:p-6"
           >
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="font-heading text-lg font-bold text-ink-primary">
+              <h2 className="font-heading text-lg font-semibold tracking-tight text-ink-primary">
                 Đánh giá thực tế ({displayedReviews.length})
               </h2>
 
@@ -258,31 +247,28 @@ export function PlaceDetailPage() {
                 aria-checked={verifiedOnly}
                 whileTap={{ scale: 0.96 }}
                 onClick={() => setVerifiedOnly((prev) => !prev)}
-                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors duration-150 ${
+                className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 text-xs ${
                   verifiedOnly
-                    ? 'border-status-verified-border bg-status-verified-bg text-status-verified'
-                    : 'border-line-subtle bg-subtle text-ink-secondary hover:border-line-strong hover:text-ink-primary'
+                    ? 'btn-glass-accent font-semibold'
+                    : 'btn-glass-light font-medium text-ink-secondary hover:text-ink-primary'
                 }`}
               >
-                <BadgeCheck className="h-4 w-4" aria-hidden="true" />
+                <BadgeCheck className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
                 Đã trải nghiệm thật
               </m.button>
             </div>
 
             {displayedReviews.length === 0 ? (
-              <p className="rounded-xl bg-subtle p-4 text-center text-sm text-ink-secondary">
+              <p className="rounded-2xl border border-line-subtle bg-white/5 p-4 text-center text-sm text-ink-secondary">
                 Chưa có đánh giá nào khớp bộ lọc này.
               </p>
             ) : (
-              <ul className="space-y-3">
+              <ul className="divide-y divide-white/10">
                 {displayedReviews.map((review) => (
-                  <li
-                    key={review.id}
-                    className="rounded-xl border border-line-subtle bg-canvas/70 p-4"
-                  >
+                  <li key={review.id} className="py-4 first:pt-1 last:pb-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-strong text-xs font-bold text-white">
+                      <div className="flex items-center gap-2.5">
+                        <span className="flex h-8 w-8 items-center justify-center rounded-full border border-line-subtle bg-white/10 text-xs font-semibold text-ink-primary">
                           {review.authorName.charAt(0).toUpperCase()}
                         </span>
                         <div>
@@ -291,23 +277,23 @@ export function PlaceDetailPage() {
                               {review.authorName}
                             </p>
                             {review.isVerifiedVisit && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-status-verified-bg px-2 py-0.5 text-[11px] font-semibold text-status-verified">
-                                <BadgeCheck className="h-3 w-3" aria-hidden="true" />
-                                Đã trải nghiệm thật
+                              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-status-verified">
+                                <BadgeCheck className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
+                                Đã xác thực
                               </span>
                             )}
                           </div>
                           <p className="text-[11px] text-ink-muted">
                             {review.createdAtLabel} · Đã chi{' '}
-                            <span className="font-mono font-semibold text-ink-secondary tabular-nums">
+                            <span className="font-mono font-medium text-ink-secondary tabular-nums">
                               {formatVnd(review.spentAmount)}
                             </span>
                           </p>
                         </div>
                       </div>
 
-                      <span className="inline-flex items-center gap-1 rounded-lg bg-surface px-2 py-1 font-mono text-xs font-semibold text-ink-primary ring-1 ring-line-subtle">
-                        <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" aria-hidden="true" />
+                      <span className="inline-flex items-center gap-1 font-mono text-xs font-medium text-ink-primary tabular-nums">
+                        <Star className="h-3.5 w-3.5 fill-amber-400/90 text-amber-400" strokeWidth={1.5} aria-hidden="true" />
                         {review.rating}.0
                       </span>
                     </div>
@@ -324,7 +310,12 @@ export function PlaceDetailPage() {
 
         {/* Right 5 cols: Price Breakdown + Mini Map */}
         <div className="space-y-6 lg:col-span-5">
-          <PriceBreakdownCard price={place.price} placeName={place.name} />
+          <PriceBreakdownCard
+            placeId={place.id}
+            price={place.price}
+            placeName={place.name}
+            isSamplePlace={place.source === 'sample'}
+          />
 
           <GpsMap
             geolocation={geolocation}
@@ -340,10 +331,10 @@ export function PlaceDetailPage() {
               target="_blank"
               rel="noopener noreferrer"
               whileTap={{ scale: 0.97 }}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-brand-strong px-5 text-sm font-bold text-white shadow-mg-card transition-opacity duration-150 hover:opacity-95"
+              className="btn-glass-accent flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl px-5 text-sm font-semibold"
             >
-              <ExternalLink className="h-4 w-4" aria-hidden="true" />
-              Mở chỉ đường trên Google Maps
+              <span>Mở chỉ đường trên Google Maps</span>
+              <ArrowUpRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
             </m.a>
           )}
         </div>

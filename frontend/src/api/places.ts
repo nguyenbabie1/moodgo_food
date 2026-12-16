@@ -1,12 +1,14 @@
 import { WeatherTheme } from '../context/WeatherThemeContext';
 import {
   ContextTag,
+  getFallbackPlaceImage,
   MoodId,
   Place,
   PlaceCategory,
 } from '../data/samplePlaces';
 import { buildSafeGoogleMapsUrl, sanitizeExternalUrl } from '../utils/url';
 import { apiClient, ApiResponse } from './client';
+import { resolveMediaUrl } from './media';
 
 export interface NearbyPlacesParams {
   lat: number;
@@ -59,18 +61,29 @@ export interface PlaceItem extends Place {
   distanceKm?: number;
   matchPercent?: number;
   score?: number;
+  status?: string;
   source: 'api' | 'sample';
+}
+
+export interface SuggestPlaceRequest {
+  name: string;
+  category: PlaceCategory;
+  address: string;
+  district: string;
+  latitude: number;
+  longitude: number;
+  openHoursJson?: Record<string, string>;
+  avgPriceMin: number;
+  avgPriceMax: number;
+  entranceFee: number;
+  parkingFee: number;
+  coverImageKey?: string;
+  tagCodes?: string[];
 }
 
 type NearbyPlacesResponseData =
   | PlaceApiDto[]
   | { items?: PlaceApiDto[]; places?: PlaceApiDto[]; content?: PlaceApiDto[] };
-
-const CATEGORY_FALLBACK_IMAGES: Record<PlaceCategory, string> = {
-  FOOD: 'https://images.unsplash.com/photo-1555126634-323283e090fa?auto=format&fit=crop&w=900&q=80',
-  DRINK: 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?auto=format&fit=crop&w=900&q=80',
-  SCENIC: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=900&q=80',
-};
 
 const MOOD_TAG_MAP: Record<string, MoodId> = {
   chill: 'relax',
@@ -207,9 +220,10 @@ export function mapPlaceDtoToPlaceItem(dto: PlaceApiDto): PlaceItem {
   const weekendSurcharge = Math.max(0, Math.round(dto.weekendSurcharge ?? 0));
 
   const safeImageUrl =
+    resolveMediaUrl(dto.coverImageKey) ??
+    resolveMediaUrl(dto.coverImageUrl) ??
     sanitizeExternalUrl(dto.coverImageUrl) ??
-    sanitizeExternalUrl(dto.coverImageKey) ??
-    CATEGORY_FALLBACK_IMAGES[category];
+    getFallbackPlaceImage(category, `${dto.id}-${dto.name}`);
 
   const safeGoogleMapsUrl = buildSafeGoogleMapsUrl(
     dto.latitude,
@@ -264,6 +278,7 @@ export function mapPlaceDtoToPlaceItem(dto: PlaceApiDto): PlaceItem {
     googleMapsUrl: safeGoogleMapsUrl,
     reviews: [],
     distanceKm,
+    status: dto.status ?? undefined,
     source: 'api',
   };
 }
@@ -329,5 +344,37 @@ export async function getPlaceByIdApi(
     { params }
   );
 
+  return mapPlaceDtoToPlaceItem(res.data.data);
+}
+
+export async function suggestPlaceApi(
+  payload: SuggestPlaceRequest
+): Promise<PlaceItem> {
+  const res = await apiClient.post<ApiResponse<PlaceApiDto>>(
+    '/places/suggest',
+    payload
+  );
+  return mapPlaceDtoToPlaceItem(res.data.data);
+}
+
+export async function getPendingPlacesApi(): Promise<PlaceItem[]> {
+  const res = await apiClient.get<ApiResponse<NearbyPlacesResponseData>>(
+    '/admin/places/pending'
+  );
+  const list = extractPlaceList(res.data.data);
+  return list.map(mapPlaceDtoToPlaceItem);
+}
+
+export async function approvePlaceApi(id: string): Promise<PlaceItem> {
+  const res = await apiClient.patch<ApiResponse<PlaceApiDto>>(
+    `/admin/places/${encodeURIComponent(id)}/approve`
+  );
+  return mapPlaceDtoToPlaceItem(res.data.data);
+}
+
+export async function rejectPlaceApi(id: string): Promise<PlaceItem> {
+  const res = await apiClient.patch<ApiResponse<PlaceApiDto>>(
+    `/admin/places/${encodeURIComponent(id)}/reject`
+  );
   return mapPlaceDtoToPlaceItem(res.data.data);
 }
