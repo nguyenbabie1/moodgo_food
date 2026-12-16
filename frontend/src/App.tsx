@@ -1,12 +1,23 @@
+import { useEffect, useRef } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { AnimatePresence, domMax, LazyMotion, MotionConfig } from 'framer-motion';
+import {
+  AnimatePresence,
+  domMax,
+  LazyMotion,
+  m,
+  MotionConfig,
+  useReducedMotion,
+} from 'framer-motion';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Layout } from './components/Layout';
-import { PageTransition } from './components/PageTransition';
 import { AuthProvider } from './context/AuthContext';
 import { WeatherThemeProvider } from './context/WeatherThemeContext';
+import { AdminPlacesPage } from './features/admin/AdminPlacesPage';
 import { LoginPage } from './features/auth/LoginPage';
 import { RegisterPage } from './features/auth/RegisterPage';
+import { DayPlannerPage } from './features/dayplan/DayPlannerPage';
+import { SharedPlanPage } from './features/dayplan/SharedPlanPage';
+import { ExploreMapPage } from './features/explore/ExploreMapPage';
 import { HomePage } from './features/home/HomePage';
 import { PlaceDetailPage } from './features/places/PlaceDetailPage';
 
@@ -19,47 +30,83 @@ const queryClient = new QueryClient({
   },
 });
 
+function getRouteIndex(pathname: string): number {
+  if (pathname === '/') return 0;
+  if (pathname === '/explore') return 1;
+  if (pathname.startsWith('/places')) return 2;
+  if (pathname === '/day-planner' || pathname.startsWith('/plans')) return 3;
+  if (pathname.startsWith('/admin')) return 4;
+  if (pathname === '/login') return 5;
+  if (pathname === '/register') return 6;
+  return 0;
+}
+
 function AnimatedRoutes() {
   const location = useLocation();
+  const prefersReducedMotion = useReducedMotion();
+  const prevIndexRef = useRef(getRouteIndex(location.pathname));
+  const currentIndex = getRouteIndex(location.pathname);
+  const direction = currentIndex >= prevIndexRef.current ? 1 : -1;
+
+  useEffect(() => {
+    prevIndexRef.current = currentIndex;
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  }, [currentIndex, location.pathname]);
 
   return (
-    <AnimatePresence mode="wait">
-      <Routes location={location} key={location.pathname}>
-        <Route
-          path="/"
-          element={
-            <PageTransition>
-              <HomePage />
-            </PageTransition>
-          }
+    <>
+      {/* Subtle top route-change glass shimmer line */}
+      {!prefersReducedMotion && (
+        <m.div
+          key={`progress-${location.pathname}`}
+          aria-hidden="true"
+          initial={{ scaleX: 0, opacity: 0.95 }}
+          animate={{ scaleX: 1, opacity: 0 }}
+          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+          className="pointer-events-none fixed inset-x-0 top-16 z-40 h-[2px] origin-left bg-gradient-to-r from-white/30 via-white to-amber-300/90"
         />
-        <Route
-          path="/places/:id"
-          element={
-            <PageTransition>
-              <PlaceDetailPage />
-            </PageTransition>
+      )}
+
+      <AnimatePresence mode="popLayout" initial={false} custom={direction}>
+        <m.div
+          key={location.pathname}
+          custom={direction}
+          initial={
+            prefersReducedMotion
+              ? { opacity: 0 }
+              : { opacity: 0, x: direction * 44, scale: 0.988 }
           }
-        />
-        <Route
-          path="/login"
-          element={
-            <PageTransition>
-              <LoginPage />
-            </PageTransition>
+          animate={
+            prefersReducedMotion
+              ? { opacity: 1 }
+              : { opacity: 1, x: 0, scale: 1 }
           }
-        />
-        <Route
-          path="/register"
-          element={
-            <PageTransition>
-              <RegisterPage />
-            </PageTransition>
+          exit={
+            prefersReducedMotion
+              ? { opacity: 0 }
+              : { opacity: 0, x: -direction * 32, scale: 0.992 }
           }
-        />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-    </AnimatePresence>
+          transition={
+            prefersReducedMotion
+              ? { duration: 0.14, ease: 'easeOut' }
+              : { duration: 0.34, ease: [0.22, 1, 0.36, 1] }
+          }
+          className="w-full will-change-transform"
+        >
+          <Routes location={location}>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/explore" element={<ExploreMapPage />} />
+            <Route path="/places/:id" element={<PlaceDetailPage />} />
+            <Route path="/day-planner" element={<DayPlannerPage />} />
+            <Route path="/plans/:slug" element={<SharedPlanPage />} />
+            <Route path="/admin" element={<AdminPlacesPage />} />
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/register" element={<RegisterPage />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </m.div>
+      </AnimatePresence>
+    </>
   );
 }
 
