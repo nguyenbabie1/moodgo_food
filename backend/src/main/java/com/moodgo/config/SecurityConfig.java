@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
@@ -71,6 +72,19 @@ public class SecurityConfig {
                                 "/v3/api-docs/**",
                                 "/actuator/health"
                         ).permitAll()
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/weather/**",
+                                "/api/places/**",
+                                "/api/context-tags"
+                        ).permitAll()
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/recommendations",
+                                "/api/recommendations/quick-pick"
+                        ).permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/places/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/places/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PATCH, "/api/places/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.DELETE, "/api/places/**").hasRole("ADMIN")
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
