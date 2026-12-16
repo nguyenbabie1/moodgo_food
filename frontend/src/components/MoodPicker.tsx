@@ -1,3 +1,4 @@
+import { m } from 'framer-motion';
 import {
   Coffee,
   Flame,
@@ -8,6 +9,7 @@ import {
   Users,
 } from 'lucide-react';
 import { MOOD_OPTIONS, MoodId } from '../data/samplePlaces';
+import { SPRING_PILL } from './PageTransition';
 
 interface MoodPickerProps {
   selectedMood: MoodId | null;
@@ -37,14 +39,15 @@ export function MoodPicker({
           Tâm trạng hôm nay của bạn
         </h2>
         {selectedMood && (
-          <button
+          <m.button
             type="button"
+            whileTap={{ scale: 0.95 }}
             onClick={() => onSelectMood(null)}
             disabled={disabled}
             className="text-xs font-semibold text-brand-strong hover:underline disabled:cursor-not-allowed disabled:opacity-50"
           >
             Bỏ chọn
-          </button>
+          </m.button>
         )}
       </div>
 
@@ -59,21 +62,31 @@ export function MoodPicker({
             const isSelected = selectedMood === mood.id;
 
             return (
-              <button
+              <m.button
                 key={mood.id}
                 type="button"
                 disabled={disabled}
                 aria-pressed={isSelected}
+                whileTap={disabled ? undefined : { scale: 0.96 }}
                 onClick={() => onSelectMood(isSelected ? null : mood.id)}
-                className={`theme-transition inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-full border px-4 text-[13px] font-medium transition-transform duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm ${
+                className={`theme-transition relative inline-flex min-h-[44px] shrink-0 items-center rounded-full border px-4 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm ${
                   isSelected
-                    ? 'border-brand-strong bg-brand-strong text-white shadow-mg-sm'
+                    ? 'border-brand-strong text-white'
                     : 'border-line-subtle bg-surface text-ink-primary shadow-mg-sm hover:border-line-strong hover:bg-subtle'
                 }`}
               >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span>{mood.label}</span>
-              </button>
+                {isSelected && (
+                  <m.span
+                    layoutId="mood-active-pill"
+                    transition={SPRING_PILL}
+                    className="absolute inset-0 rounded-full bg-brand-strong shadow-mg-sm"
+                  />
+                )}
+                <span className="relative z-10 inline-flex items-center gap-2">
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{mood.label}</span>
+                </span>
+              </m.button>
             );
           })}
         </div>

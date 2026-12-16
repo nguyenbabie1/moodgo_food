@@ -1,4 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react';
+import { AnimatePresence, m } from 'framer-motion';
 import { Link, useNavigate } from 'react-router-dom';
 import { AlertCircle, Eye, EyeOff, Loader2, Lock, LogIn, Mail } from 'lucide-react';
 import { extractApiErrorMessage } from '../../api/client';
@@ -114,15 +115,22 @@ export function LoginPage() {
           </p>
         </div>
 
-        {apiError && (
-          <div
-            role="alert"
-            className="mb-5 flex items-start gap-2.5 rounded-xl border border-status-danger-border bg-status-danger-bg px-4 py-3 text-sm font-medium text-status-danger"
-          >
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>{apiError}</span>
-          </div>
-        )}
+        <AnimatePresence>
+          {apiError && (
+            <m.div
+              key="login-api-error"
+              role="alert"
+              initial={{ opacity: 0, y: -6, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -4, scale: 0.98 }}
+              transition={{ duration: 0.18 }}
+              className="mb-5 flex items-start gap-2.5 rounded-xl border border-status-danger-border bg-status-danger-bg px-4 py-3 text-sm font-medium text-status-danger"
+            >
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>{apiError}</span>
+            </m.div>
+          )}
+        </AnimatePresence>
 
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
           {/* Email */}
@@ -227,10 +235,11 @@ export function LoginPage() {
             )}
           </div>
 
-          <button
+          <m.button
             type="submit"
             disabled={isSubmitting}
-            className="mt-2 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-brand-strong px-4 text-sm font-bold text-white shadow-mg-sm transition-transform duration-150 hover:opacity-95 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
+            whileTap={isSubmitting ? undefined : { scale: 0.98 }}
+            className="mt-2 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-brand-strong px-4 text-sm font-bold text-white shadow-mg-sm transition-opacity duration-150 hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50"
           >
             {isSubmitting ? (
               <>
@@ -240,7 +249,7 @@ export function LoginPage() {
             ) : (
               'Đăng nhập'
             )}
-          </button>
+          </m.button>
         </form>
 
         <p className="mt-6 text-center text-sm text-ink-secondary">

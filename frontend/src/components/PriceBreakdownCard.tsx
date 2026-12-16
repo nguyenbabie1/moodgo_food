@@ -1,4 +1,5 @@
 import { FormEvent, useState } from 'react';
+import { AnimatePresence, m } from 'framer-motion';
 import {
   AlertTriangle,
   BadgeCheck,
@@ -12,6 +13,7 @@ import {
   getEstimatedPerPerson,
   PriceBreakdown,
 } from '../data/samplePlaces';
+import { SPRING_SNAPPY } from './PageTransition';
 
 interface PriceBreakdownCardProps {
   price: PriceBreakdown;
@@ -139,88 +141,134 @@ export function PriceBreakdownCard({
 
       {/* Interactive Community Price Verification */}
       <div className="mt-4 flex flex-wrap items-center gap-2 pt-1">
-        <button
+        <m.button
           type="button"
           onClick={handleConfirm}
           disabled={hasConfirmed}
-          className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-all duration-150 active:scale-[0.98] sm:text-sm ${
+          whileTap={hasConfirmed ? undefined : { scale: 0.96 }}
+          animate={hasConfirmed ? { scale: [1, 1.04, 1] } : { scale: 1 }}
+          transition={SPRING_SNAPPY}
+          className={`inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-colors duration-150 sm:text-sm ${
             hasConfirmed
-              ? 'border-status-verified-border bg-status-verified-bg text-status-verified cursor-default'
+              ? 'cursor-default border-status-verified-border bg-status-verified-bg text-status-verified'
               : 'border-line-subtle bg-surface text-ink-primary hover:border-line-strong hover:bg-subtle'
           }`}
         >
-          {hasConfirmed ? (
-            <Check className="h-4 w-4" aria-hidden="true" />
-          ) : (
-            <ThumbsUp className="h-4 w-4 text-brand-strong" aria-hidden="true" />
-          )}
+          <AnimatePresence mode="wait">
+            {hasConfirmed ? (
+              <m.span
+                key="confirmed-icon"
+                initial={{ scale: 0.5, rotate: -20, opacity: 0 }}
+                animate={{ scale: 1, rotate: 0, opacity: 1 }}
+                transition={SPRING_SNAPPY}
+                className="inline-flex"
+              >
+                <Check className="h-4 w-4" aria-hidden="true" />
+              </m.span>
+            ) : (
+              <m.span
+                key="unconfirmed-icon"
+                initial={{ scale: 0.9, opacity: 0.8 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.6, opacity: 0 }}
+                className="inline-flex"
+              >
+                <ThumbsUp className="h-4 w-4 text-brand-strong" aria-hidden="true" />
+              </m.span>
+            )}
+          </AnimatePresence>
           <span>
             {hasConfirmed ? 'Đã xác nhận giá đúng' : 'Giá vẫn đúng'} (
-            <span className="font-mono tabular-nums">{confirmCount}</span>)
+            <m.span
+              key={confirmCount}
+              initial={{ scale: 1.38, opacity: 0.5 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={SPRING_SNAPPY}
+              className="inline-block font-mono tabular-nums"
+            >
+              {confirmCount}
+            </m.span>
+            )
           </span>
-        </button>
+        </m.button>
 
-        <button
+        <m.button
           type="button"
+          whileTap={{ scale: 0.96 }}
           onClick={() => {
             setIsReporting((prev) => !prev);
             setReportSubmitted(false);
           }}
-          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-line-subtle bg-surface px-3.5 text-xs font-semibold text-ink-secondary transition-all duration-150 hover:border-line-strong hover:bg-subtle hover:text-ink-primary active:scale-[0.98] sm:text-sm"
+          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-line-subtle bg-surface px-3.5 text-xs font-semibold text-ink-secondary transition-colors duration-150 hover:border-line-strong hover:bg-subtle hover:text-ink-primary sm:text-sm"
         >
           <Edit3 className="h-4 w-4" aria-hidden="true" />
           <span>Cập nhật giá</span>
-        </button>
+        </m.button>
       </div>
 
       {/* Inline Price Update Form */}
-      {isReporting && (
-        <form
-          onSubmit={handleSubmitReport}
-          className="mt-3 space-y-2.5 rounded-xl border border-line-subtle bg-canvas p-3"
-        >
-          <label
-            htmlFor="price-update-note"
-            className="block text-xs font-semibold text-ink-primary"
+      <AnimatePresence>
+        {isReporting && (
+          <m.form
+            key="price-report-form"
+            initial={{ opacity: 0, y: -6, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -6, scale: 0.98 }}
+            transition={{ duration: 0.18 }}
+            onSubmit={handleSubmitReport}
+            className="mt-3 space-y-2.5 rounded-xl border border-line-subtle bg-canvas p-3"
           >
-            Góp ý giá mới nhất bạn vừa trải nghiệm:
-          </label>
-          <input
-            id="price-update-note"
-            type="text"
-            value={reportNote}
-            onChange={(e) => setReportNote(e.target.value)}
-            placeholder="Ví dụ: Gửi xe tăng lên 10k, đồ uống từ 60k..."
-            className="min-h-[44px] w-full rounded-xl border border-line-subtle bg-surface px-3 text-sm text-ink-primary placeholder:text-ink-muted"
-          />
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setIsReporting(false)}
-              className="min-h-[40px] rounded-xl px-3 text-xs font-semibold text-ink-secondary hover:bg-subtle"
+            <label
+              htmlFor="price-update-note"
+              className="block text-xs font-semibold text-ink-primary"
             >
-              Hủy
-            </button>
-            <button
-              type="submit"
-              disabled={!reportNote.trim()}
-              className="min-h-[40px] rounded-xl bg-brand-strong px-4 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Gửi cập nhật
-            </button>
-          </div>
-        </form>
-      )}
+              Góp ý giá mới nhất bạn vừa trải nghiệm:
+            </label>
+            <input
+              id="price-update-note"
+              type="text"
+              value={reportNote}
+              onChange={(e) => setReportNote(e.target.value)}
+              placeholder="Ví dụ: Gửi xe tăng lên 10k, đồ uống từ 60k..."
+              className="min-h-[44px] w-full rounded-xl border border-line-subtle bg-surface px-3 text-sm text-ink-primary placeholder:text-ink-muted"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setIsReporting(false)}
+                className="min-h-[40px] rounded-xl px-3 text-xs font-semibold text-ink-secondary hover:bg-subtle"
+              >
+                Hủy
+              </button>
+              <m.button
+                type="submit"
+                whileTap={{ scale: 0.96 }}
+                disabled={!reportNote.trim()}
+                className="min-h-[40px] rounded-xl bg-brand-strong px-4 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Gửi cập nhật
+              </m.button>
+            </div>
+          </m.form>
+        )}
+      </AnimatePresence>
 
-      {reportSubmitted && (
-        <p
-          role="status"
-          className="mt-3 flex items-center gap-1.5 rounded-xl border border-status-verified-border bg-status-verified-bg px-3 py-2 text-xs font-medium text-status-verified"
-        >
-          <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
-          Cảm ơn bạn! Đóng góp cập nhật giá đã được ghi nhận để xác minh.
-        </p>
-      )}
+      <AnimatePresence>
+        {reportSubmitted && (
+          <m.p
+            key="price-report-success"
+            role="status"
+            initial={{ opacity: 0, y: 6, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={SPRING_SNAPPY}
+            className="mt-3 flex items-center gap-1.5 rounded-xl border border-status-verified-border bg-status-verified-bg px-3 py-2 text-xs font-medium text-status-verified"
+          >
+            <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+            Cảm ơn bạn! Đóng góp cập nhật giá đã được ghi nhận để xác minh.
+          </m.p>
+        )}
+      </AnimatePresence>
     </section>
   );
 }

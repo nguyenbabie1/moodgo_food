@@ -1,14 +1,19 @@
 import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { m } from 'framer-motion';
 import { Link, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   BadgeCheck,
   Clock,
+  Database,
   ExternalLink,
   MapPin,
   Sparkles,
   Star,
+  WifiOff,
 } from 'lucide-react';
+import { getPlaceByIdApi, PlaceItem } from '../../api/places';
 import { GpsMap } from '../../components/GpsMap';
 import { PriceBreakdownCard } from '../../components/PriceBreakdownCard';
 import {
@@ -18,17 +23,63 @@ import {
   SAMPLE_PLACES,
 } from '../../data/samplePlaces';
 import { useGeolocation } from '../../hooks/useGeolocation';
+import { sanitizeExternalUrl } from '../../utils/url';
+
+function PlaceDetailSkeleton() {
+  return (
+    <div className="space-y-6" aria-busy="true" aria-label="Đang tải chi tiết địa điểm">
+      <div className="flex items-center justify-between gap-3">
+        <div className="animate-shimmer h-11 w-40 rounded-xl" />
+        <div className="animate-shimmer h-11 w-44 rounded-xl" />
+      </div>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="space-y-6 lg:col-span-7">
+          <div className="overflow-hidden rounded-2xl border border-line-subtle bg-surface shadow-mg-card">
+            <div className="animate-shimmer aspect-[16/9] w-full" />
+            <div className="space-y-3 p-6">
+              <div className="animate-shimmer h-7 w-2/3 rounded-lg" />
+              <div className="animate-shimmer h-4 w-1/2 rounded-lg" />
+              <div className="animate-shimmer h-14 w-full rounded-xl" />
+            </div>
+          </div>
+        </div>
+        <div className="space-y-6 lg:col-span-5">
+          <div className="animate-shimmer h-64 w-full rounded-2xl" />
+          <div className="animate-shimmer h-72 w-full rounded-2xl" />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function PlaceDetailPage() {
   const { id } = useParams<{ id: string }>();
   const geolocation = useGeolocation();
   const [verifiedOnly, setVerifiedOnly] = useState(false);
-  const [imgFailed, setImgFailed] = useState(false);
+  const [failedImageUrl, setFailedImageUrl] = useState<string | null>(null);
 
-  const place = useMemo(
-    () => SAMPLE_PLACES.find((item) => item.id === id) ?? null,
-    [id]
-  );
+  const roundedLat = Number(geolocation.coords.lat.toFixed(4));
+  const roundedLng = Number(geolocation.coords.lng.toFixed(4));
+
+  const sampleFallback = useMemo<PlaceItem | null>(() => {
+    const found = SAMPLE_PLACES.find((item) => item.id === id);
+    return found ? { ...found, source: 'sample' } : null;
+  }, [id]);
+
+  const placeQuery = useQuery({
+    queryKey: ['place', id, roundedLat, roundedLng],
+    queryFn: () =>
+      getPlaceByIdApi(id as string, geolocation.coords.lat, geolocation.coords.lng),
+    enabled: Boolean(id),
+    staleTime: 60 * 1000,
+    retry: 1,
+  });
+
+  if (placeQuery.isLoading && !sampleFallback) {
+    return <PlaceDetailSkeleton />;
+  }
+
+  const place: PlaceItem | null = placeQuery.data ?? sampleFallback;
 
   if (!place) {
     return (
@@ -50,11 +101,16 @@ export function PlaceDetailPage() {
     );
   }
 
-  const distanceKm = calculateDistanceKm(geolocation.coords, {
-    lat: place.lat,
-    lng: place.lng,
-  });
+  const distanceKm =
+    typeof place.distanceKm === 'number'
+      ? place.distanceKm
+      : calculateDistanceKm(geolocation.coords, {
+          lat: place.lat,
+          lng: place.lng,
+        });
 
+  const safeGoogleMapsUrl = sanitizeExternalUrl(place.googleMapsUrl);
+  const imgFailed = failedImageUrl === place.imageUrl;
   const categoryInfo = CATEGORY_META[place.category];
   const displayedReviews = verifiedOnly
     ? place.reviews.filter((r) => r.isVerifiedVisit)
@@ -63,24 +119,41 @@ export function PlaceDetailPage() {
   return (
     <div className="space-y-6">
       {/* Top Back Bar */}
-      <div className="flex items-center justify-between gap-3">
-        <Link
-          to="/"
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-line-subtle bg-surface px-3.5 text-sm font-semibold text-ink-primary shadow-mg-sm transition-colors hover:border-line-strong hover:bg-subtle"
-        >
-          <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-          Quay lại danh sách
-        </Link>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl border border-line-subtle bg-surface px-3.5 text-sm font-semibold text-ink-primary shadow-mg-sm transition-colors hover:border-line-strong hover:bg-subtle"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            Quay lại danh sách
+          </Link>
 
-        <a
-          href={place.googleMapsUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-brand-strong px-4 text-sm font-semibold text-white shadow-mg-sm transition-opacity hover:opacity-95"
-        >
-          <ExternalLink className="h-4 w-4" aria-hidden="true" />
-          <span>Chỉ đường Google Maps</span>
-        </a>
+          {place.source === 'api' ? (
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700">
+              <Database className="h-3 w-3" aria-hidden="true" />
+              Dữ liệu thực tế (PostGIS)
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800">
+              <WifiOff className="h-3 w-3" aria-hidden="true" />
+              Chế độ xem trước offline
+            </span>
+          )}
+        </div>
+
+        {safeGoogleMapsUrl && (
+          <m.a
+            href={safeGoogleMapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            whileTap={{ scale: 0.97 }}
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-brand-strong px-4 text-sm font-semibold text-white shadow-mg-sm transition-opacity hover:opacity-95"
+          >
+            <ExternalLink className="h-4 w-4" aria-hidden="true" />
+            <span>Chỉ đường Google Maps</span>
+          </m.a>
+        )}
       </div>
 
       {/* Main Grid: Hero + Price Breakdown + Reviews | Mini Map */}
@@ -94,7 +167,7 @@ export function PlaceDetailPage() {
                 <img
                   src={place.imageUrl}
                   alt={place.name}
-                  onError={() => setImgFailed(true)}
+                  onError={() => setFailedImageUrl(place.imageUrl)}
                   className="h-full w-full object-cover"
                 />
               ) : (
@@ -179,12 +252,13 @@ export function PlaceDetailPage() {
                 Đánh giá thực tế ({displayedReviews.length})
               </h2>
 
-              <button
+              <m.button
                 type="button"
                 role="switch"
                 aria-checked={verifiedOnly}
+                whileTap={{ scale: 0.96 }}
                 onClick={() => setVerifiedOnly((prev) => !prev)}
-                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-all duration-150 ${
+                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-colors duration-150 ${
                   verifiedOnly
                     ? 'border-status-verified-border bg-status-verified-bg text-status-verified'
                     : 'border-line-subtle bg-subtle text-ink-secondary hover:border-line-strong hover:text-ink-primary'
@@ -192,7 +266,7 @@ export function PlaceDetailPage() {
               >
                 <BadgeCheck className="h-4 w-4" aria-hidden="true" />
                 Đã trải nghiệm thật
-              </button>
+              </m.button>
             </div>
 
             {displayedReviews.length === 0 ? (
@@ -254,21 +328,24 @@ export function PlaceDetailPage() {
 
           <GpsMap
             geolocation={geolocation}
-            places={[place]}
+            places={[{ ...place, distanceKm }]}
             selectedPlaceId={place.id}
             variant="embedded"
             heightClassName="h-[280px]"
           />
 
-          <a
-            href={place.googleMapsUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-brand-strong px-5 text-sm font-bold text-white shadow-mg-card transition-transform duration-150 hover:opacity-95 active:scale-[0.98]"
-          >
-            <ExternalLink className="h-4 w-4" aria-hidden="true" />
-            Mở chỉ đường trên Google Maps
-          </a>
+          {safeGoogleMapsUrl && (
+            <m.a
+              href={safeGoogleMapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              whileTap={{ scale: 0.97 }}
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-brand-strong px-5 text-sm font-bold text-white shadow-mg-card transition-opacity duration-150 hover:opacity-95"
+            >
+              <ExternalLink className="h-4 w-4" aria-hidden="true" />
+              Mở chỉ đường trên Google Maps
+            </m.a>
+          )}
         </div>
       </div>
     </div>

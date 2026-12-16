@@ -1,4 +1,5 @@
 import { ReactNode, useState } from 'react';
+import { AnimatePresence, m } from 'framer-motion';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   BookOpen,
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useWeatherTheme, WeatherTheme } from '../context/WeatherThemeContext';
+import { SPRING_PILL } from './PageTransition';
 
 interface LayoutProps {
   children: ReactNode;
@@ -67,7 +69,9 @@ export function Layout({ children }: LayoutProps) {
             to="/"
             className="flex items-center gap-2.5 rounded-xl focus-visible:outline-none"
           >
-            <span
+            <m.span
+              whileHover={{ rotate: 12, scale: 1.04 }}
+              whileTap={{ scale: 0.94 }}
               style={{
                 backgroundImage:
                   'linear-gradient(135deg, var(--brand-primary-strong) 0%, var(--brand-accent) 100%)',
@@ -75,7 +79,7 @@ export function Layout({ children }: LayoutProps) {
               className="flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-mg-sm"
             >
               <Compass className="h-5 w-5" aria-hidden="true" />
-            </span>
+            </m.span>
             <div className="flex flex-col leading-none">
               <span className="font-heading text-lg font-bold tracking-tight text-ink-primary">
                 Mood<span className="text-brand-strong">Go</span>
@@ -95,30 +99,32 @@ export function Layout({ children }: LayoutProps) {
               const Icon = tab.icon;
               if (tab.ready && tab.to) {
                 return (
-                  <NavLink
-                    key={tab.id}
-                    to={tab.to}
-                    className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 text-sm font-semibold transition-colors ${
-                      isExploreActive
-                        ? 'bg-subtle text-brand-strong'
-                        : 'text-ink-secondary hover:bg-subtle hover:text-ink-primary'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4" aria-hidden="true" />
-                    {tab.label}
-                  </NavLink>
+                  <m.div key={tab.id} whileTap={{ scale: 0.96 }}>
+                    <NavLink
+                      to={tab.to}
+                      className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 text-sm font-semibold transition-colors ${
+                        isExploreActive
+                          ? 'bg-subtle text-brand-strong'
+                          : 'text-ink-secondary hover:bg-subtle hover:text-ink-primary'
+                      }`}
+                    >
+                      <Icon className="h-4 w-4" aria-hidden="true" />
+                      {tab.label}
+                    </NavLink>
+                  </m.div>
                 );
               }
               return (
-                <button
+                <m.button
                   key={tab.id}
                   type="button"
+                  whileTap={{ scale: 0.96 }}
                   onClick={() => handleComingSoon(tab.label)}
                   className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 text-sm font-medium text-ink-muted transition-colors hover:bg-subtle hover:text-ink-primary"
                 >
                   <Icon className="h-4 w-4" aria-hidden="true" />
                   {tab.label}
-                </button>
+                </m.button>
               );
             })}
           </nav>
@@ -135,20 +141,30 @@ export function Layout({ children }: LayoutProps) {
                 const Icon = item.icon;
                 const active = theme === item.id;
                 return (
-                  <button
+                  <m.button
                     key={item.id}
                     type="button"
+                    whileTap={{ scale: 0.95 }}
                     onClick={() => setTheme(item.id)}
                     aria-pressed={active}
-                    className={`inline-flex min-h-[34px] items-center gap-1 rounded-full px-2.5 text-xs font-semibold transition-all duration-150 ${
+                    className={`relative inline-flex min-h-[34px] items-center rounded-full px-2.5 text-xs font-semibold transition-colors duration-150 ${
                       active
-                        ? 'bg-brand-strong text-white shadow-mg-sm'
+                        ? 'text-white'
                         : 'text-ink-secondary hover:text-ink-primary'
                     }`}
                   >
-                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                    <span>{item.label}</span>
-                  </button>
+                    {active && (
+                      <m.span
+                        layoutId="header-theme-pill"
+                        transition={SPRING_PILL}
+                        className="absolute inset-0 rounded-full bg-brand-strong shadow-mg-sm"
+                      />
+                    )}
+                    <span className="relative z-10 inline-flex items-center gap-1">
+                      <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{item.label}</span>
+                    </span>
+                  </m.button>
                 );
               })}
             </div>
@@ -174,32 +190,37 @@ export function Layout({ children }: LayoutProps) {
                     </p>
                   </div>
                 </div>
-                <button
+                <m.button
                   type="button"
+                  whileTap={{ scale: 0.96 }}
                   onClick={handleLogout}
                   aria-label="Đăng xuất"
                   className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-line-subtle bg-surface px-3 text-xs font-semibold text-ink-secondary transition-colors hover:border-status-danger-border hover:bg-status-danger-bg hover:text-status-danger sm:text-sm"
                 >
                   <LogOut className="h-4 w-4" aria-hidden="true" />
                   <span className="hidden md:inline">Đăng xuất</span>
-                </button>
+                </m.button>
               </div>
             ) : (
               <div className="flex items-center gap-1.5">
-                <Link
-                  to="/login"
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-ink-primary transition-colors hover:bg-subtle sm:text-sm"
-                >
-                  <LogIn className="h-4 w-4" aria-hidden="true" />
-                  <span>Đăng nhập</span>
-                </Link>
-                <Link
-                  to="/register"
-                  className="hidden min-h-[40px] items-center gap-1.5 rounded-xl bg-brand-strong px-3.5 text-sm font-semibold text-white shadow-mg-sm transition-opacity hover:opacity-95 sm:inline-flex"
-                >
-                  <UserPlus className="h-4 w-4" aria-hidden="true" />
-                  <span>Đăng ký</span>
-                </Link>
+                <m.div whileTap={{ scale: 0.96 }}>
+                  <Link
+                    to="/login"
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-ink-primary transition-colors hover:bg-subtle sm:text-sm"
+                  >
+                    <LogIn className="h-4 w-4" aria-hidden="true" />
+                    <span>Đăng nhập</span>
+                  </Link>
+                </m.div>
+                <m.div whileTap={{ scale: 0.96 }} className="hidden sm:block">
+                  <Link
+                    to="/register"
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-brand-strong px-3.5 text-sm font-semibold text-white shadow-mg-sm transition-opacity hover:opacity-95"
+                  >
+                    <UserPlus className="h-4 w-4" aria-hidden="true" />
+                    <span>Đăng ký</span>
+                  </Link>
+                </m.div>
               </div>
             )}
           </div>
@@ -207,15 +228,22 @@ export function Layout({ children }: LayoutProps) {
       </header>
 
       {/* Non-blocking Coming Soon Toast */}
-      {comingSoonMessage && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed right-4 top-20 z-[60] rounded-2xl border border-line-strong bg-surface px-4 py-3 text-xs font-semibold text-ink-primary shadow-mg-float"
-        >
-          {comingSoonMessage}
-        </div>
-      )}
+      <AnimatePresence>
+        {comingSoonMessage && (
+          <m.div
+            key="coming-soon-toast"
+            role="status"
+            aria-live="polite"
+            initial={{ opacity: 0, y: -12, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -8, scale: 0.96 }}
+            transition={{ duration: 0.2 }}
+            className="fixed right-4 top-20 z-[60] rounded-2xl border border-line-strong bg-surface px-4 py-3 text-xs font-semibold text-ink-primary shadow-mg-float"
+          >
+            {comingSoonMessage}
+          </m.div>
+        )}
+      </AnimatePresence>
 
       {/* Main Content */}
       <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 py-4 pb-24 sm:px-6 sm:py-6 md:pb-8">
@@ -242,30 +270,32 @@ export function Layout({ children }: LayoutProps) {
             const Icon = tab.icon;
             if (tab.ready && tab.to) {
               return (
-                <NavLink
-                  key={tab.id}
-                  to={tab.to}
-                  className={`flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${
-                    isExploreActive
-                      ? 'text-brand-strong'
-                      : 'text-ink-muted hover:text-ink-primary'
-                  }`}
-                >
-                  <Icon className="h-5 w-5" aria-hidden="true" />
-                  <span>{tab.label}</span>
-                </NavLink>
+                <m.div key={tab.id} whileTap={{ scale: 0.94 }}>
+                  <NavLink
+                    to={tab.to}
+                    className={`flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-semibold transition-colors ${
+                      isExploreActive
+                        ? 'text-brand-strong'
+                        : 'text-ink-muted hover:text-ink-primary'
+                    }`}
+                  >
+                    <Icon className="h-5 w-5" aria-hidden="true" />
+                    <span>{tab.label}</span>
+                  </NavLink>
+                </m.div>
               );
             }
             return (
-              <button
+              <m.button
                 key={tab.id}
                 type="button"
+                whileTap={{ scale: 0.94 }}
                 onClick={() => handleComingSoon(tab.label)}
                 className="flex min-h-[48px] flex-col items-center justify-center gap-0.5 rounded-xl text-[11px] font-medium text-ink-muted transition-colors hover:text-ink-primary"
               >
                 <Icon className="h-5 w-5" aria-hidden="true" />
                 <span>{tab.label}</span>
-              </button>
+              </m.button>
             );
           })}
         </div>

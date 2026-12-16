@@ -11,6 +11,7 @@ import {
 } from 'react-leaflet';
 import { Crosshair, ExternalLink, Loader2, MapPin, Navigation } from 'lucide-react';
 import {
+  calculateDistanceKm,
   CATEGORY_META,
   formatShortVnd,
   getEstimatedPerPerson,
@@ -22,6 +23,7 @@ import {
   GeolocationState,
   useGeolocation,
 } from '../hooks/useGeolocation';
+import { sanitizeExternalUrl } from '../utils/url';
 
 function createUserLocationIcon(): L.DivIcon {
   return L.divIcon({
@@ -69,14 +71,23 @@ function MapViewportController({ center, zoom }: MapViewportControllerProps) {
   return null;
 }
 
+type MapPlace = Place & { distanceKm?: number };
+
 export interface GpsMapProps {
   geolocation?: GeolocationState;
-  places?: Place[];
+  places?: MapPlace[];
   selectedPlaceId?: string | null;
   onSelectPlace?: (placeId: string) => void;
   radiusMeters?: number;
   variant?: 'split' | 'embedded';
   heightClassName?: string;
+}
+
+function getZoomForRadius(radiusMeters: number): number {
+  if (radiusMeters <= 1000) return 15;
+  if (radiusMeters <= 3000) return 14;
+  if (radiusMeters <= 5000) return 13;
+  return 12;
 }
 
 interface GpsMapViewProps extends Omit<GpsMapProps, 'geolocation'> {
@@ -88,7 +99,7 @@ function GpsMapView({
   places = [],
   selectedPlaceId = null,
   onSelectPlace,
-  radiusMeters = 5000,
+  radiusMeters = 3000,
   variant = 'embedded',
   heightClassName,
 }: GpsMapViewProps) {
@@ -98,7 +109,7 @@ function GpsMapView({
   const mapCenter: Coordinates = selectedPlace
     ? { lat: selectedPlace.lat, lng: selectedPlace.lng }
     : coords;
-  const mapZoom = selectedPlace ? 15 : 13;
+  const mapZoom = selectedPlace ? 15 : getZoomForRadius(radiusMeters);
 
   const isSplit = variant === 'split';
   const mapHeight =
@@ -189,6 +200,11 @@ function GpsMapView({
           {places.map((place) => {
             const isSelected = place.id === selectedPlaceId;
             const estimated = getEstimatedPerPerson(place.price);
+            const distanceKm =
+              typeof place.distanceKm === 'number'
+                ? place.distanceKm
+                : calculateDistanceKm(coords, { lat: place.lat, lng: place.lng });
+            const safeGoogleMapsUrl = sanitizeExternalUrl(place.googleMapsUrl);
 
             return (
               <Marker
@@ -200,7 +216,7 @@ function GpsMapView({
                 }}
               >
                 <Popup>
-                  <div className="min-w-[200px] max-w-[240px] space-y-2 text-xs">
+                  <div className="min-w-[210px] max-w-[250px] space-y-2 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <span
                         className="rounded-full px-2 py-0.5 text-[10px] font-bold text-white"
@@ -210,9 +226,13 @@ function GpsMapView({
                       >
                         {CATEGORY_META[place.category].label}
                       </span>
-                      <span className="font-mono font-semibold text-slate-800 tabular-nums">
-                        {formatShortVnd(estimated)}/người
-                      </span>
+                      <div className="flex items-center gap-1.5 font-mono text-[11px] font-semibold text-slate-700 tabular-nums">
+                        <span>{distanceKm.toFixed(1)} km</span>
+                        <span className="text-slate-300">·</span>
+                        <span className="text-slate-900">
+                          {formatShortVnd(estimated)}
+                        </span>
+                      </div>
                     </div>
 
                     <p className="font-heading text-sm font-bold leading-snug text-slate-900">
@@ -229,15 +249,17 @@ function GpsMapView({
                       >
                         Chi tiết
                       </Link>
-                      <a
-                        href={place.googleMapsUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 font-semibold text-white hover:bg-emerald-800"
-                      >
-                        <ExternalLink className="h-3 w-3" aria-hidden="true" />
-                        Maps
-                      </a>
+                      {safeGoogleMapsUrl && (
+                        <a
+                          href={safeGoogleMapsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 font-semibold text-white hover:bg-emerald-800"
+                        >
+                          <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                          Chỉ đường
+                        </a>
+                      )}
                     </div>
                   </div>
                 </Popup>
