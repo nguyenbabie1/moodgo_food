@@ -42,7 +42,9 @@ class StorageServiceTest {
                 "http://localhost:9010",
                 "moodgo_minio_dev",
                 "secret",
-                "moodgo-media"
+                "moodgo-media",
+                null,
+                Boolean.TRUE
         );
         storageService = new StorageService(minioClient, properties);
     }
