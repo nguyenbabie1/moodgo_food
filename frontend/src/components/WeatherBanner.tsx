@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, m } from 'framer-motion';
 import {
@@ -6,10 +6,14 @@ import {
   CloudRain,
   CloudSun,
   Crosshair,
-  Database,
-  Droplets,
+  Flower2,
+  Ghost,
+  Heart,
   Loader2,
   MapPin,
+  Moon,
+  PartyPopper,
+  Snowflake,
   Sun,
 } from 'lucide-react';
 import { getCurrentWeatherApi } from '../api/weather';
@@ -20,45 +24,42 @@ import {
 } from '../context/WeatherThemeContext';
 import { getCurrentTimeSlot } from '../data/samplePlaces';
 import { GeolocationState } from '../hooks/useGeolocation';
-import { SPRING_PILL, SPRING_SNAPPY } from './PageTransition';
+import { SPRING_SNAPPY } from './PageTransition';
 
 interface WeatherBannerProps {
   geo: GeolocationState;
 }
 
-const THEME_BUTTONS: { id: WeatherTheme; label: string }[] = [
-  { id: 'cool', label: 'Mát' },
-  { id: 'rainy', label: 'Mưa' },
-  { id: 'hot', label: 'Nắng' },
-];
-
 const RAIN_STREAKS = [
-  { left: '10%', delay: '0s', duration: '1.45s', height: '24px' },
-  { left: '22%', delay: '0.45s', duration: '1.65s', height: '20px' },
-  { left: '35%', delay: '0.9s', duration: '1.5s', height: '26px' },
-  { left: '49%', delay: '0.2s', duration: '1.75s', height: '22px' },
-  { left: '62%', delay: '0.7s', duration: '1.55s', height: '24px' },
-  { left: '74%', delay: '1.1s', duration: '1.4s', height: '18px' },
-  { left: '85%', delay: '0.35s', duration: '1.7s', height: '24px' },
-  { left: '93%', delay: '0.8s', duration: '1.5s', height: '20px' },
-];
-
-const SUN_MOTES = [
-  { left: '18%', bottom: '18%', delay: '0s', duration: '3.6s', size: 6 },
-  { left: '40%', bottom: '12%', delay: '1.1s', duration: '4.1s', size: 5 },
-  { left: '64%', bottom: '20%', delay: '0.5s', duration: '3.4s', size: 7 },
-  { left: '78%', bottom: '14%', delay: '1.7s', duration: '3.9s', size: 5 },
-  { left: '88%', bottom: '26%', delay: '0.8s', duration: '3.5s', size: 6 },
+  { left: '12%', delay: '0s', duration: '1.45s', height: '24px' },
+  { left: '28%', delay: '0.45s', duration: '1.65s', height: '20px' },
+  { left: '46%', delay: '0.9s', duration: '1.5s', height: '26px' },
+  { left: '64%', delay: '0.2s', duration: '1.75s', height: '22px' },
+  { left: '80%', delay: '0.7s', duration: '1.55s', height: '24px' },
+  { left: '92%', delay: '1.1s', duration: '1.4s', height: '18px' },
 ];
 
 function WeatherIcon({ theme }: { theme: WeatherTheme }) {
-  if (theme === 'rainy') {
-    return <CloudRain className="h-6 w-6 text-brand-strong" aria-hidden="true" />;
+  switch (theme) {
+    case 'christmas':
+      return <Snowflake className="h-5 w-5 text-brand-strong" strokeWidth={1.5} aria-hidden="true" />;
+    case 'tet':
+      return <Flower2 className="h-5 w-5 text-brand-strong" strokeWidth={1.5} aria-hidden="true" />;
+    case 'halloween':
+      return <Ghost className="h-5 w-5 text-brand-strong" strokeWidth={1.5} aria-hidden="true" />;
+    case 'valentine':
+      return <Heart className="h-5 w-5 text-brand-strong" strokeWidth={1.5} aria-hidden="true" />;
+    case 'midautumn':
+      return <Moon className="h-5 w-5 text-brand-strong" strokeWidth={1.5} aria-hidden="true" />;
+    case 'newyear':
+      return <PartyPopper className="h-5 w-5 text-brand-strong" strokeWidth={1.5} aria-hidden="true" />;
+    case 'rainy':
+      return <CloudRain className="h-5 w-5 text-brand-strong" strokeWidth={1.5} aria-hidden="true" />;
+    case 'hot':
+      return <Sun className="h-5 w-5 text-brand-strong" strokeWidth={1.5} aria-hidden="true" />;
+    case 'cool':
+      return <CloudSun className="h-5 w-5 text-brand-strong" strokeWidth={1.5} aria-hidden="true" />;
   }
-  if (theme === 'hot') {
-    return <Sun className="h-6 w-6 text-brand-strong" aria-hidden="true" />;
-  }
-  return <CloudSun className="h-6 w-6 text-brand-strong" aria-hidden="true" />;
 }
 
 function WeatherAmbientBackdrop({ theme }: { theme: WeatherTheme }) {
@@ -68,32 +69,136 @@ function WeatherAmbientBackdrop({ theme }: { theme: WeatherTheme }) {
       className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl"
     >
       <AnimatePresence mode="wait">
-        {theme === 'rainy' && (
+        {theme === 'christmas' && (
           <m.div
-            key="ambient-rainy"
+            key="banner-christmas"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.35 }}
             className="absolute inset-0"
           >
-            {/* Warm cozy amber glow */}
+            <div
+              className="moodgo-warm-glow absolute -right-8 -top-10 h-44 w-44 rounded-full"
+              style={{
+                background:
+                  'radial-gradient(circle, rgba(185, 28, 28, 0.14) 0%, rgba(217, 119, 6, 0.08) 55%, transparent 75%)',
+              }}
+            />
+          </m.div>
+        )}
+
+        {theme === 'tet' && (
+          <m.div
+            key="banner-tet"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.35 }}
+            className="absolute inset-0"
+          >
+            <div
+              className="moodgo-warm-glow absolute -right-8 -top-10 h-44 w-44 rounded-full"
+              style={{
+                background:
+                  'radial-gradient(circle, rgba(234, 179, 8, 0.22) 0%, rgba(194, 65, 12, 0.08) 55%, transparent 75%)',
+              }}
+            />
+          </m.div>
+        )}
+
+        {theme === 'halloween' && (
+          <m.div
+            key="banner-halloween"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.35 }}
+            className="absolute inset-0"
+          >
+            <div
+              className="moodgo-warm-glow absolute -right-8 -top-10 h-44 w-44 rounded-full"
+              style={{
+                background:
+                  'radial-gradient(circle, rgba(147, 51, 234, 0.2) 0%, rgba(234, 88, 12, 0.1) 55%, transparent 75%)',
+              }}
+            />
+          </m.div>
+        )}
+
+        {theme === 'valentine' && (
+          <m.div
+            key="banner-valentine"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.35 }}
+            className="absolute inset-0"
+          >
+            <div
+              className="moodgo-warm-glow absolute -right-8 -top-10 h-44 w-44 rounded-full"
+              style={{
+                background:
+                  'radial-gradient(circle, rgba(225, 29, 72, 0.18) 0%, rgba(244, 63, 94, 0.08) 55%, transparent 75%)',
+              }}
+            />
+          </m.div>
+        )}
+
+        {theme === 'midautumn' && (
+          <m.div
+            key="banner-midautumn"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.35 }}
+            className="absolute inset-0"
+          >
+            <div
+              className="moodgo-warm-glow absolute -right-8 -top-10 h-44 w-44 rounded-full"
+              style={{
+                background:
+                  'radial-gradient(circle, rgba(245, 158, 11, 0.24) 0%, rgba(180, 83, 9, 0.08) 55%, transparent 75%)',
+              }}
+            />
+          </m.div>
+        )}
+
+        {theme === 'newyear' && (
+          <m.div
+            key="banner-newyear"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.35 }}
+            className="absolute inset-0"
+          >
+            <div
+              className="moodgo-warm-glow absolute -right-8 -top-10 h-44 w-44 rounded-full"
+              style={{
+                background:
+                  'radial-gradient(circle, rgba(37, 99, 235, 0.2) 0%, rgba(6, 182, 212, 0.1) 55%, transparent 75%)',
+              }}
+            />
+          </m.div>
+        )}
+
+        {theme === 'rainy' && (
+          <m.div
+            key="banner-rainy"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.35 }}
+            className="absolute inset-0"
+          >
             <div
               className="moodgo-warm-glow absolute -right-10 -top-10 h-44 w-44 rounded-full"
               style={{
                 background:
-                  'radial-gradient(circle, rgba(245, 158, 11, 0.28) 0%, rgba(234, 88, 12, 0.08) 55%, transparent 75%)',
+                  'radial-gradient(circle, rgba(245, 158, 11, 0.24) 0%, rgba(234, 88, 12, 0.08) 55%, transparent 75%)',
               }}
             />
-            <div
-              className="moodgo-warm-glow absolute -bottom-12 left-8 h-36 w-36 rounded-full"
-              style={{
-                animationDelay: '1.8s',
-                background:
-                  'radial-gradient(circle, rgba(217, 119, 6, 0.2) 0%, transparent 70%)',
-              }}
-            />
-            {/* Diagonal rain streaks (GPU translate3d) */}
             {RAIN_STREAKS.map((drop, index) => (
               <span
                 key={index}
@@ -111,14 +216,13 @@ function WeatherAmbientBackdrop({ theme }: { theme: WeatherTheme }) {
 
         {theme === 'hot' && (
           <m.div
-            key="ambient-hot"
+            key="banner-hot"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.35 }}
             className="absolute inset-0"
           >
-            {/* Slow rotating sun halo SVG */}
             <svg
               viewBox="0 0 160 160"
               className="moodgo-sun-spin absolute -right-10 -top-12 h-44 w-44 text-sky-400/35"
@@ -142,42 +246,18 @@ function WeatherAmbientBackdrop({ theme }: { theme: WeatherTheme }) {
               />
               <circle cx="80" cy="80" r="18" fill="rgba(56, 189, 248, 0.16)" />
             </svg>
-            {/* Soft cool sky radiance */}
-            <div
-              className="absolute -right-8 -top-8 h-40 w-40 rounded-full"
-              style={{
-                background:
-                  'radial-gradient(circle, rgba(14, 165, 233, 0.22) 0%, rgba(56, 189, 248, 0.06) 55%, transparent 75%)',
-              }}
-            />
-            {/* Rising gentle light motes */}
-            {SUN_MOTES.map((mote, index) => (
-              <span
-                key={index}
-                className="moodgo-sun-mote absolute rounded-full bg-sky-400/50"
-                style={{
-                  left: mote.left,
-                  bottom: mote.bottom,
-                  width: mote.size,
-                  height: mote.size,
-                  animationDelay: mote.delay,
-                  animationDuration: mote.duration,
-                }}
-              />
-            ))}
           </m.div>
         )}
 
         {theme === 'cool' && (
           <m.div
-            key="ambient-cool"
+            key="banner-cool"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.35 }}
             className="absolute inset-0"
           >
-            {/* Gentle mint/emerald ambient glow */}
             <div
               className="moodgo-mint-glow absolute -right-8 -top-10 h-44 w-44 rounded-full"
               style={{
@@ -185,30 +265,6 @@ function WeatherAmbientBackdrop({ theme }: { theme: WeatherTheme }) {
                   'radial-gradient(circle, rgba(16, 185, 129, 0.2) 0%, rgba(5, 150, 105, 0.06) 55%, transparent 75%)',
               }}
             />
-            {/* 3 softly drifting translucent cloud bands */}
-            <svg
-              viewBox="0 0 220 64"
-              className="moodgo-cloud-drift absolute right-6 top-2 h-14 w-48 text-emerald-500/15"
-              fill="currentColor"
-            >
-              <path d="M44 48h126a18 18 0 0 0 2-35.8A28 28 0 0 0 118 8a24 24 0 0 0-43 10.5A16 16 0 0 0 44 48Z" />
-            </svg>
-            <svg
-              viewBox="0 0 180 56"
-              className="moodgo-cloud-drift absolute bottom-2 left-10 h-11 w-36 text-teal-500/10"
-              style={{ animationDelay: '-4.5s', animationDuration: '15s' }}
-              fill="currentColor"
-            >
-              <path d="M36 44h104a15 15 0 0 0 1.5-29.8A23 23 0 0 0 97 9a20 20 0 0 0-35 9A14 14 0 0 0 36 44Z" />
-            </svg>
-            <svg
-              viewBox="0 0 160 48"
-              className="moodgo-cloud-drift absolute right-1/3 top-7 h-9 w-32 text-emerald-600/10"
-              style={{ animationDelay: '-2.2s', animationDuration: '17s' }}
-              fill="currentColor"
-            >
-              <path d="M32 38h92a13 13 0 0 0 1-25.8A20 20 0 0 0 86 8a17 17 0 0 0-30 7.5A12 12 0 0 0 32 38Z" />
-            </svg>
           </m.div>
         )}
       </AnimatePresence>
@@ -217,9 +273,14 @@ function WeatherAmbientBackdrop({ theme }: { theme: WeatherTheme }) {
 }
 
 export function WeatherBanner({ geo }: WeatherBannerProps) {
-  const { theme, meta, setTheme } = useWeatherTheme();
-  const hasAutoSyncedRef = useRef(false);
-  const [isManualOverride, setIsManualOverride] = useState(false);
+  const {
+    theme,
+    meta,
+    themeMode,
+    autoHolidayLabel,
+    setTheme,
+    syncAutoWeatherTheme,
+  } = useWeatherTheme();
 
   const roundedLat = Number(geo.coords.lat.toFixed(3));
   const roundedLng = Number(geo.coords.lng.toFixed(3));
@@ -233,44 +294,37 @@ export function WeatherBanner({ geo }: WeatherBannerProps) {
 
   const liveWeather = weatherQuery.data;
 
-  // Automatically sync WeatherThemeContext to real Open-Meteo theme on first load
+  // Live weather theme from Open-Meteo ('cool' | 'rainy' | 'hot')
+  const liveWeatherTheme: 'cool' | 'rainy' | 'hot' | null =
+    liveWeather &&
+    (liveWeather.theme === 'cool' ||
+      liveWeather.theme === 'rainy' ||
+      liveWeather.theme === 'hot')
+      ? liveWeather.theme
+      : null;
+
+  // Tự động đồng bộ thời tiết thực Open-Meteo khi ở chế độ Auto và không trùng dịp lễ
   useEffect(() => {
-    if (
-      liveWeather &&
-      !hasAutoSyncedRef.current &&
-      !isManualOverride &&
-      (liveWeather.theme === 'cool' ||
-        liveWeather.theme === 'rainy' ||
-        liveWeather.theme === 'hot')
-    ) {
-      hasAutoSyncedRef.current = true;
-      setTheme(liveWeather.theme);
+    if (themeMode === 'auto' && autoHolidayLabel === null && liveWeatherTheme) {
+      syncAutoWeatherTheme(liveWeatherTheme);
     }
-  }, [liveWeather, isManualOverride, setTheme]);
+  }, [autoHolidayLabel, liveWeatherTheme, syncAutoWeatherTheme, themeMode]);
 
-  const handleManualThemeSelect = (nextTheme: WeatherTheme) => {
-    hasAutoSyncedRef.current = true;
-    setIsManualOverride(true);
-    setTheme(nextTheme);
-  };
+  const canApplyLiveWeatherTheme =
+    Boolean(liveWeatherTheme) && liveWeatherTheme !== theme;
 
-  const isPreviewingDifferentTheme =
-    Boolean(liveWeather) && isManualOverride && liveWeather?.theme !== theme;
+  const displayTempC = liveWeather
+    ? Math.round(liveWeather.temperatureC)
+    : meta.temperatureC;
 
-  const displayTempC =
-    liveWeather && !isPreviewingDifferentTheme
-      ? Math.round(liveWeather.temperatureC)
-      : meta.temperatureC;
-
-  const displayCondition =
-    liveWeather && !isPreviewingDifferentTheme
-      ? liveWeather.conditionLabelVi
-      : meta.conditionText;
+  const displayCondition = liveWeather
+    ? liveWeather.conditionLabelVi
+    : meta.conditionText;
 
   const displayTimeSlot = liveWeather?.timeSlotLabelVi || getCurrentTimeSlot();
 
   const displaySuggestion =
-    liveWeather && !isPreviewingDifferentTheme && liveWeather.suggestionHint
+    !meta.isFestive && liveWeather?.suggestionHint
       ? liveWeather.suggestionHint
       : meta.suggestion;
 
@@ -282,21 +336,20 @@ export function WeatherBanner({ geo }: WeatherBannerProps) {
   return (
     <section
       aria-label="Bối cảnh thời tiết và vị trí hiện tại"
-      className="theme-transition relative overflow-hidden rounded-2xl border border-line-subtle bg-subtle p-4 shadow-mg-sm"
+      className="relative overflow-hidden px-5 py-4 sm:px-6 sm:py-5"
     >
-      {/* Ambient GPU-only weather motion layer */}
       <WeatherAmbientBackdrop theme={theme} />
 
-      <div className="relative z-10 flex flex-wrap items-start justify-between gap-3">
-        {/* Left: Temperature + Humidity + Time slot + GPS */}
-        <div className="flex items-start gap-3">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-line-subtle bg-surface/95 shadow-mg-sm">
+      <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
+        {/* Left: Temperature + Condition + Time slot + GPS */}
+        <div className="flex items-start gap-3.5">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-line-subtle bg-white/10 shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] backdrop-blur-md">
             <AnimatePresence mode="wait">
               <m.div
                 key={theme}
-                initial={{ opacity: 0, scale: 0.72, rotate: -14 }}
-                animate={{ opacity: 1, scale: 1, rotate: 0 }}
-                exit={{ opacity: 0, scale: 0.72, rotate: 14 }}
+                initial={{ opacity: 0, scale: 0.78 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.78 }}
                 transition={SPRING_SNAPPY}
               >
                 <WeatherIcon theme={theme} />
@@ -305,78 +358,66 @@ export function WeatherBanner({ geo }: WeatherBannerProps) {
           </div>
 
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
               {weatherQuery.isLoading ? (
                 <span
                   aria-label="Đang tải thời tiết"
-                  className="animate-shimmer inline-block h-7 w-16 rounded-lg"
+                  className="animate-shimmer inline-block h-6 w-14 rounded-md"
                 />
               ) : (
                 <AnimatePresence mode="wait">
                   <m.span
                     key={`${theme}-${displayTempC}`}
-                    initial={{ opacity: 0, y: 6 }}
+                    initial={{ opacity: 0, y: 4 }}
                     animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
+                    exit={{ opacity: 0, y: -4 }}
                     transition={SPRING_SNAPPY}
-                    className="inline-block font-mono text-2xl font-semibold leading-none tracking-tight text-ink-primary tabular-nums"
+                    className="inline-block font-mono text-xl font-semibold leading-none tracking-tight text-ink-primary tabular-nums sm:text-2xl"
                   >
                     {displayTempC}°C
                   </m.span>
                 </AnimatePresence>
               )}
 
-              <span className="text-sm font-medium text-ink-secondary">
+              <span className="text-sm font-medium text-ink-primary">
                 {displayCondition}
               </span>
 
-              {liveWeather && (
-                <span
-                  title="Độ ẩm không khí hiện tại"
-                  className="inline-flex items-center gap-1 rounded-full border border-line-subtle bg-surface/90 px-2 py-0.5 font-mono text-xs font-medium text-ink-secondary tabular-nums"
-                >
-                  <Droplets className="h-3 w-3 text-sky-600" aria-hidden="true" />
-                  {Math.round(liveWeather.humidityPercent)}%
-                </span>
-              )}
-
-              <span className="inline-flex items-center gap-1 rounded-full border border-line-subtle bg-surface/90 px-2.5 py-0.5 text-xs font-medium text-ink-secondary">
-                <Clock className="h-3 w-3 text-brand-strong" aria-hidden="true" />
-                {displayTimeSlot}
+              <span className="text-xs text-ink-muted">
+                · {displayTimeSlot}
+                {liveWeather ? ` · Độ ẩm ${Math.round(liveWeather.humidityPercent)}%` : ''}
               </span>
-
-              {liveWeather?.cacheHit && (
-                <span
-                  title="Dữ liệu thời tiết được phục vụ nhanh từ Redis Cache"
-                  className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700"
-                >
-                  <Database className="h-3 w-3" aria-hidden="true" />
-                  Redis Cache
-                </span>
-              )}
             </div>
 
-            {/* GPS Status */}
-            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-ink-secondary">
+            {/* GPS Status + Context Suggestion */}
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-muted">
               {geo.isLocating ? (
-                <div className="flex items-center gap-2" aria-live="polite">
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-strong" aria-hidden="true" />
-                  <span className="animate-shimmer inline-block h-3.5 w-40 rounded-md" />
+                <div className="flex items-center gap-1.5" aria-live="polite">
+                  <Loader2
+                    className="h-3.5 w-3.5 animate-spin text-brand-strong"
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
+                  <span>Đang xác định vị trí...</span>
                 </div>
               ) : (
                 <>
-                  <span className="inline-flex items-center gap-1 font-medium text-ink-primary">
-                    <MapPin className="h-3.5 w-3.5 shrink-0 text-brand-strong" aria-hidden="true" />
+                  <span className="inline-flex items-center gap-1 text-ink-secondary">
+                    <MapPin
+                      className="h-3.5 w-3.5 shrink-0 text-ink-muted"
+                      strokeWidth={1.5}
+                      aria-hidden="true"
+                    />
                     <span className="truncate">{locationLabel}</span>
                   </span>
                   <m.button
                     type="button"
-                    whileTap={{ scale: 0.95 }}
+                    whileTap={{ scale: 0.96 }}
                     onClick={geo.relocate}
-                    className="inline-flex min-h-[28px] items-center gap-1 rounded-full border border-line-subtle bg-surface/95 px-2.5 py-0.5 text-[11px] font-semibold text-brand-strong transition-colors hover:border-line-strong"
+                    className="btn-glass-light inline-flex min-h-[26px] items-center gap-1 rounded-full px-2.5 text-[11px] font-medium text-ink-secondary hover:text-ink-primary"
                     aria-label="Định vị lại GPS"
                   >
-                    <Crosshair className="h-3 w-3" aria-hidden="true" />
+                    <Crosshair className="h-3 w-3" strokeWidth={1.6} aria-hidden="true" />
                     {geo.source === 'fallback' ? 'Thử lại GPS' : 'Định vị lại'}
                   </m.button>
                 </>
@@ -385,44 +426,24 @@ export function WeatherBanner({ geo }: WeatherBannerProps) {
           </div>
         </div>
 
-        {/* Right: Quick Weather Theme Switcher */}
-        <div
-          role="group"
-          aria-label="Đổi nhanh bối cảnh thời tiết"
-          className="inline-flex items-center rounded-full border border-line-subtle bg-surface/95 p-1 shadow-mg-sm backdrop-blur-sm"
-        >
-          {THEME_BUTTONS.map((item) => {
-            const isSelected = theme === item.id;
-            return (
-              <m.button
-                key={item.id}
-                type="button"
-                whileTap={{ scale: 0.95 }}
-                onClick={() => handleManualThemeSelect(item.id)}
-                aria-pressed={isSelected}
-                title={`Chuyển sang giao diện ${WEATHER_THEMES[item.id].label}`}
-                className={`relative min-h-[36px] rounded-full px-3 text-xs font-semibold transition-colors duration-150 ${
-                  isSelected
-                    ? 'text-white'
-                    : 'text-ink-secondary hover:text-ink-primary'
-                }`}
-              >
-                {isSelected && (
-                  <m.span
-                    layoutId="weather-banner-theme-pill"
-                    transition={SPRING_PILL}
-                    className="absolute inset-0 rounded-full bg-brand-strong shadow-mg-sm"
-                  />
-                )}
-                <span className="relative z-10">{item.label}</span>
-              </m.button>
-            );
-          })}
-        </div>
+        {/* Right: Optional Opt-in Live Weather Sync Button */}
+        {canApplyLiveWeatherTheme && liveWeatherTheme && (
+          <m.button
+            type="button"
+            whileTap={{ scale: 0.96 }}
+            onClick={() => setTheme(liveWeatherTheme)}
+            className="btn-glass-accent inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3.5 text-xs font-medium"
+          >
+            <Clock className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
+            <span>
+              Theo thời tiết thực ({WEATHER_THEMES[liveWeatherTheme].shortLabel})
+            </span>
+          </m.button>
+        )}
       </div>
 
-      {/* Context Hint */}
-      <p className="relative z-10 mt-3 rounded-xl border border-line-subtle/70 bg-surface/85 px-3 py-2 text-xs font-medium leading-relaxed text-ink-secondary backdrop-blur-[2px]">
+      {/* Natural Editorial Context Hint (no nested box) */}
+      <p className="relative z-10 mt-3 text-[13px] leading-relaxed text-ink-secondary">
         {displaySuggestion}
       </p>
     </section>

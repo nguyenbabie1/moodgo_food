@@ -9,7 +9,6 @@ import {
   Users,
 } from 'lucide-react';
 import { MOOD_OPTIONS, MoodId } from '../data/samplePlaces';
-import { SPRING_PILL } from './PageTransition';
 
 interface MoodPickerProps {
   selectedMood: MoodId | null;
@@ -33,18 +32,18 @@ export function MoodPicker({
   disabled = false,
 }: MoodPickerProps) {
   return (
-    <section aria-label="Chọn tâm trạng hiện tại" className="space-y-2.5">
+    <section aria-label="Chọn tâm trạng hiện tại" className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="font-heading text-[15px] font-semibold text-ink-primary sm:text-base">
-          Tâm trạng hôm nay của bạn
+        <h2 className="font-heading text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
+          Tâm trạng hôm nay
         </h2>
         {selectedMood && (
           <m.button
             type="button"
-            whileTap={{ scale: 0.95 }}
+            whileTap={{ scale: 0.96 }}
             onClick={() => onSelectMood(null)}
             disabled={disabled}
-            className="text-xs font-semibold text-brand-strong hover:underline disabled:cursor-not-allowed disabled:opacity-50"
+            className="text-xs font-medium text-brand-strong transition-opacity hover:opacity-75 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Bỏ chọn
           </m.button>
@@ -67,34 +66,24 @@ export function MoodPicker({
                 type="button"
                 disabled={disabled}
                 aria-pressed={isSelected}
-                whileTap={disabled ? undefined : { scale: 0.96 }}
+                whileTap={disabled ? undefined : { scale: 0.97 }}
                 onClick={() => onSelectMood(isSelected ? null : mood.id)}
-                className={`theme-transition relative inline-flex min-h-[44px] shrink-0 items-center rounded-full border px-4 text-[13px] font-medium disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm ${
+                className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full px-3.5 text-[13px] disabled:cursor-not-allowed disabled:opacity-50 ${
                   isSelected
-                    ? 'border-brand-strong text-white'
-                    : 'border-line-subtle bg-surface text-ink-primary shadow-mg-sm hover:border-line-strong hover:bg-subtle'
+                    ? 'btn-glass-accent font-semibold'
+                    : 'btn-glass-light font-medium text-ink-secondary hover:text-ink-primary'
                 }`}
               >
-                {isSelected && (
-                  <m.span
-                    layoutId="mood-active-pill"
-                    transition={SPRING_PILL}
-                    className="absolute inset-0 rounded-full bg-brand-strong shadow-mg-sm"
-                  />
-                )}
-                <span className="relative z-10 inline-flex items-center gap-2">
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{mood.label}</span>
-                </span>
+                <Icon
+                  className="h-3.5 w-3.5 shrink-0 opacity-85"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+                <span>{mood.label}</span>
               </m.button>
             );
           })}
         </div>
-        {/* Subtle right fade-edge on mobile */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-[var(--bg-canvas)] to-transparent sm:hidden"
-        />
       </div>
     </section>
   );

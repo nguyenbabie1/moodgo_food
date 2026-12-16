@@ -1,4 +1,4 @@
-import { Wallet } from 'lucide-react';
+import { m } from 'framer-motion';
 
 interface BudgetSliderProps {
   value: number;
@@ -35,23 +35,33 @@ export function BudgetSlider({
   return (
     <section
       aria-label="Lọc theo ngân sách mỗi người"
-      className="theme-transition rounded-2xl border border-line-subtle bg-surface p-4 shadow-mg-sm"
+      className="space-y-2"
     >
       <div className="flex items-center justify-between gap-2">
         <label
           htmlFor="moodgo-budget-slider"
-          className="flex items-center gap-1.5 text-sm font-semibold text-ink-primary"
+          className="font-heading text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted"
         >
-          <Wallet className="h-4 w-4 text-brand-strong" aria-hidden="true" />
           Ngân sách / người
         </label>
-        <span className="rounded-lg bg-subtle px-2.5 py-1 font-mono text-sm font-semibold text-brand-strong tabular-nums">
+        <span className="font-mono text-sm font-semibold text-ink-primary tabular-nums">
           {formattedValue}
         </span>
       </div>
 
-      {/* Range Slider */}
-      <div className="relative mt-1 flex items-center">
+      {/* Apple-slim Custom 4px Track + Interactive Range Input */}
+      <div className="relative flex h-9 items-center">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none relative h-1.5 w-full overflow-hidden rounded-full bg-white/15"
+        >
+          <m.div
+            className="h-full rounded-full bg-brand-primary"
+            initial={false}
+            animate={{ width: `${percent}%` }}
+            transition={{ type: 'spring', stiffness: 360, damping: 34 }}
+          />
+        </div>
         <input
           id="moodgo-budget-slider"
           type="range"
@@ -62,18 +72,16 @@ export function BudgetSlider({
           disabled={disabled}
           aria-valuetext={formattedValue}
           onChange={(e) => onChange(Number(e.target.value))}
-          style={{
-            background: `linear-gradient(to right, var(--brand-primary-strong) 0%, var(--brand-primary-strong) ${percent}%, var(--border-subtle) ${percent}%, var(--border-subtle) 100%)`,
-            backgroundSize: '100% 6px',
-            backgroundRepeat: 'no-repeat',
-            backgroundPosition: 'center',
-          }}
-          className="moodgo-slider disabled:cursor-not-allowed disabled:opacity-50"
+          className="moodgo-slider absolute inset-0 m-0 h-full w-full bg-transparent disabled:cursor-not-allowed disabled:opacity-50"
         />
       </div>
 
-      {/* 4 Quick Presets */}
-      <div className="mt-1 grid grid-cols-4 gap-2" role="group" aria-label="Mức ngân sách nhanh">
+      {/* 4 Translucent Glass Presets with Spring Indicator */}
+      <div
+        className="grid grid-cols-4 gap-1.5"
+        role="group"
+        aria-label="Mức ngân sách nhanh"
+      >
         {BUDGET_PRESETS.map((preset) => {
           const isActive =
             preset.value === MAX_BUDGET
@@ -81,20 +89,28 @@ export function BudgetSlider({
               : value === preset.value;
 
           return (
-            <button
+            <m.button
               key={preset.label}
               type="button"
               disabled={disabled}
               aria-pressed={isActive}
+              whileTap={disabled ? undefined : { scale: 0.96 }}
               onClick={() => onChange(preset.value)}
-              className={`min-h-[44px] rounded-full border font-mono text-xs font-semibold tabular-nums transition-all duration-150 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${
+              className={`relative min-h-[36px] rounded-full font-mono text-xs tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                 isActive
-                  ? 'border-brand-strong bg-brand-strong text-white shadow-mg-sm'
-                  : 'border-line-subtle bg-subtle/70 text-ink-secondary hover:border-line-strong hover:text-ink-primary'
+                  ? 'font-semibold text-brand-strong'
+                  : 'btn-glass-light font-medium text-ink-secondary hover:text-ink-primary'
               }`}
             >
-              {preset.label}
-            </button>
+              {isActive && (
+                <m.span
+                  layoutId="budget-preset-pill"
+                  transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                  className="btn-glass-accent absolute inset-0 -z-10 rounded-full"
+                />
+              )}
+              <span className="relative z-10">{preset.label}</span>
+            </m.button>
           );
         })}
       </div>

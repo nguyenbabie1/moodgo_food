@@ -1,5 +1,5 @@
 import { ReactNode } from 'react';
-import { m } from 'framer-motion';
+import { m, useReducedMotion } from 'framer-motion';
 
 export const SPRING_PILL = {
   type: 'spring' as const,
@@ -22,12 +22,30 @@ export function PageTransition({
   children,
   className = '',
 }: PageTransitionProps) {
+  const prefersReducedMotion = useReducedMotion();
+
   return (
     <m.div
-      initial={{ opacity: 0, y: 10 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -6 }}
-      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+      initial={
+        prefersReducedMotion
+          ? { opacity: 0 }
+          : { opacity: 0, y: 12, scale: 0.992 }
+      }
+      animate={
+        prefersReducedMotion
+          ? { opacity: 1 }
+          : { opacity: 1, y: 0, scale: 1 }
+      }
+      exit={
+        prefersReducedMotion
+          ? { opacity: 0 }
+          : { opacity: 0, y: -8, scale: 0.996 }
+      }
+      transition={
+        prefersReducedMotion
+          ? { duration: 0.14, ease: 'easeOut' }
+          : { duration: 0.28, ease: [0.22, 1, 0.36, 1] }
+      }
       className={className}
     >
       {children}

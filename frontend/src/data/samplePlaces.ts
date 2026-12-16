@@ -32,21 +32,78 @@ export const CATEGORY_META: Record<
   { label: string; badgeBg: string; markerColor: string }
 > = {
   FOOD: {
-    label: 'Ăn',
-    badgeBg: 'bg-emerald-900/75 text-white',
+    label: 'Quán ăn',
+    badgeBg: 'bg-slate-950/40 text-white/95 border border-white/15',
     markerColor: '#059669',
   },
   DRINK: {
-    label: 'Uống',
-    badgeBg: 'bg-amber-900/75 text-white',
+    label: 'Cà phê',
+    badgeBg: 'bg-slate-950/40 text-white/95 border border-white/15',
     markerColor: '#D97706',
   },
   SCENIC: {
     label: 'Cảnh đẹp',
-    badgeBg: 'bg-sky-900/75 text-white',
+    badgeBg: 'bg-slate-950/40 text-white/95 border border-white/15',
     markerColor: '#0284C7',
   },
 };
+
+export const CATEGORY_IMAGE_POOLS: Record<PlaceCategory, readonly string[]> = {
+  FOOD: [
+    'https://images.unsplash.com/photo-1555126634-323283e090fa?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1582878826629-29b7ad1cdc43?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1559847844-5315695dadae?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1414235077428-338989a2e8c0?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1552566626-52f8b828add9?auto=format&fit=crop&w=960&q=80',
+  ],
+  DRINK: [
+    'https://images.unsplash.com/photo-1509042239860-f550ce710b93?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1559925393-8be0ec4767c8?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1495474472287-4d71bcdd2085?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1501339847302-ac426a4a7cbb?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1554118811-1e0d58224f24?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1445116572660-236099ec97a0?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1521017432531-fbd92d768814?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1453614512568-c4024d13c247?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1511920170033-f8396924c348?auto=format&fit=crop&w=960&q=80',
+  ],
+  SCENIC: [
+    'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1441974231531-c6227db76b6e?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1470071459604-3b5ec3a7fe05?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1477959858617-67f85cf4f1df?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1499678329028-101435549a4e?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1469474968028-56623f02e42e?auto=format&fit=crop&w=960&q=80',
+    'https://images.unsplash.com/photo-1513635269975-59663e0ac1ad?auto=format&fit=crop&w=960&q=80',
+  ],
+};
+
+function hashSeed(seed: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
+
+export function getFallbackPlaceImage(
+  category: PlaceCategory,
+  seed: string
+): string {
+  const pool = CATEGORY_IMAGE_POOLS[category] ?? CATEGORY_IMAGE_POOLS.FOOD;
+  const idx = hashSeed(seed || category) % pool.length;
+  return pool[idx];
+}
 
 export interface ContextTag {
   type: 'WEATHER' | 'MOOD';

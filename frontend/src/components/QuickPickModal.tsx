@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, m } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import {
+  ArrowUpRight,
   Compass,
   Dices,
   ExternalLink,
   MapPin,
   RefreshCw,
   RotateCcw,
-  Sparkles,
   Star,
   X,
   Zap,
@@ -45,24 +46,13 @@ export function QuickPickButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      whileHover={disabled ? undefined : { scale: 1.02 }}
+      whileHover={disabled ? undefined : { y: -1 }}
       whileTap={disabled ? undefined : { scale: 0.97 }}
-      transition={{ type: 'spring', stiffness: 440, damping: 26 }}
-      style={{
-        backgroundImage:
-          'linear-gradient(135deg, var(--brand-primary-strong) 0%, var(--brand-accent) 100%)',
-      }}
-      className={`relative inline-flex min-h-[48px] items-center justify-center gap-2 overflow-hidden rounded-full px-6 text-sm font-bold text-white shadow-mg-float transition-opacity duration-150 hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
+      transition={{ duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+      className={`btn-glass-accent inline-flex min-h-[46px] items-center justify-center gap-2 rounded-full px-5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
     >
-      {/* Subtle GPU shimmer sweep */}
-      {!disabled && (
-        <span
-          aria-hidden="true"
-          className="moodgo-cta-shimmer pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 bg-gradient-to-r from-transparent via-white/35 to-transparent"
-        />
-      )}
-      <Zap className="relative z-10 h-4 w-4 fill-current" aria-hidden="true" />
-      <span className="relative z-10">Chốt nhanh 30 giây</span>
+      <Zap className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+      <span>Chốt nhanh 30 giây</span>
     </m.button>
   );
 }
@@ -91,63 +81,6 @@ interface PickedCandidate {
 function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
-const BURST_RAYS = [
-  { angle: 0, distance: 34 },
-  { angle: 45, distance: 30 },
-  { angle: 90, distance: 34 },
-  { angle: 135, distance: 30 },
-  { angle: 180, distance: 34 },
-  { angle: 225, distance: 30 },
-  { angle: 270, distance: 34 },
-  { angle: 315, distance: 30 },
-];
-
-function CelebrationBurst() {
-  return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none absolute -top-2 right-5 z-20 flex h-12 w-12 items-center justify-center"
-    >
-      <m.svg
-        viewBox="0 0 80 80"
-        className="h-16 w-16 text-amber-400"
-        initial={{ scale: 0.4, opacity: 0.95 }}
-        animate={{ scale: 1.25, opacity: 0 }}
-        transition={{ duration: 0.75, ease: [0.16, 1, 0.3, 1] }}
-      >
-        {BURST_RAYS.map((ray) => {
-          const rad = (ray.angle * Math.PI) / 180;
-          const x1 = 40 + Math.cos(rad) * 14;
-          const y1 = 40 + Math.sin(rad) * 14;
-          const x2 = 40 + Math.cos(rad) * ray.distance;
-          const y2 = 40 + Math.sin(rad) * ray.distance;
-          return (
-            <line
-              key={ray.angle}
-              x1={x1}
-              y1={y1}
-              x2={x2}
-              y2={y2}
-              stroke="currentColor"
-              strokeWidth="3"
-              strokeLinecap="round"
-            />
-          );
-        })}
-        <circle
-          cx="40"
-          cy="40"
-          r="20"
-          fill="none"
-          stroke="var(--brand-accent)"
-          strokeWidth="2"
-          strokeDasharray="4 6"
-        />
-      </m.svg>
-    </div>
-  );
 }
 
 export function QuickPickModal({
@@ -296,13 +229,18 @@ export function QuickPickModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [isOpen, onClose]);
 
   const handleReroll = () => {
@@ -333,7 +271,11 @@ export function QuickPickModal({
       Boolean(item.safeUrl)
     );
 
-  return (
+  if (typeof document === 'undefined') {
+    return null;
+  }
+
+  return createPortal(
     <AnimatePresence>
       {isOpen && (
         <m.div
@@ -345,118 +287,99 @@ export function QuickPickModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
-          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 p-4 backdrop-blur-sm sm:items-center"
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-md"
           onClick={onClose}
         >
           <m.div
             key="quick-pick-dialog"
-            initial={{ opacity: 0, scale: 0.94, y: 16 }}
+            initial={{ opacity: 0, scale: 0.96, y: 14 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 12 }}
-            transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+            exit={{ opacity: 0, scale: 0.96, y: 10 }}
+            transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md overflow-hidden rounded-3xl border border-line-subtle bg-surface shadow-mg-float"
+            className="w-full max-w-md overflow-hidden rounded-3xl border border-line-subtle bg-surface text-ink-primary shadow-mg-float backdrop-blur-2xl"
           >
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-line-subtle bg-subtle px-5 py-4">
+            <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
               <div className="flex items-center gap-2.5">
                 <m.span
-                  animate={isShuffling ? { rotate: [0, -14, 14, 0] } : { rotate: 0 }}
+                  animate={isShuffling ? { rotate: 360 } : { rotate: 0 }}
                   transition={
                     isShuffling
-                      ? { duration: 0.55, repeat: Infinity, ease: 'easeInOut' }
-                      : { duration: 0.2 }
+                      ? { duration: 1.1, repeat: Infinity, ease: 'linear' }
+                      : { duration: 0.25 }
                   }
-                  className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-strong text-white shadow-mg-sm"
+                  className="btn-glass-accent flex h-9 w-9 items-center justify-center rounded-full"
                 >
-                  <Dices className="h-4 w-4" aria-hidden="true" />
+                  <Dices className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" />
                 </m.span>
                 <div>
                   <h2
                     id="quick-pick-title"
-                    className="font-heading text-base font-bold text-ink-primary"
+                    className="font-heading text-base font-semibold tracking-tight text-ink-primary"
                   >
                     Chốt nhanh 30 giây
                   </h2>
                   <p className="text-xs text-ink-muted">
                     {alternativesCount > 0 && picked
                       ? `Còn ${alternativesCount} lựa chọn phù hợp khác`
-                      : 'Top 1 địa điểm khớp bối cảnh hiện tại'}
+                      : 'Gợi ý chọn lọc theo bối cảnh hiện tại'}
                   </p>
                 </div>
               </div>
 
               <m.button
                 type="button"
-                whileTap={{ scale: 0.92 }}
+                whileTap={{ scale: 0.94 }}
                 onClick={onClose}
                 aria-label="Đóng hộp thoại chốt nhanh"
-                className="inline-flex h-11 w-11 items-center justify-center rounded-full text-ink-secondary transition-colors hover:bg-surface hover:text-ink-primary"
+                className="btn-glass-light inline-flex h-9 w-9 items-center justify-center rounded-full text-ink-secondary hover:text-ink-primary"
               >
-                <X className="h-5 w-5" aria-hidden="true" />
+                <X className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" />
               </m.button>
             </div>
 
             {/* Body */}
-            <div className="p-5" style={{ perspective: 900 }}>
+            <div className="p-5">
               <AnimatePresence mode="wait">
                 {isShuffling ? (
                   <m.div
                     key="quick-pick-shuffling"
-                    initial={{ opacity: 0, scale: 0.94 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.94 }}
-                    transition={{ duration: 0.18 }}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.2 }}
                     className="flex flex-col items-center justify-center py-10 text-center"
                     aria-live="polite"
                   >
-                    <div className="relative flex h-20 w-20 items-center justify-center">
-                      {/* GPU Pulse ring */}
-                      <m.span
-                        aria-hidden="true"
-                        animate={{ scale: [0.85, 1.38], opacity: [0.55, 0] }}
-                        transition={{
-                          duration: 0.9,
-                          repeat: Infinity,
-                          ease: 'easeOut',
-                        }}
-                        className="absolute inset-0 rounded-2xl border-2 border-brand-primary"
-                      />
-                      {/* Flipping card tile */}
-                      <m.span
-                        animate={{
-                          rotateY: [0, 180, 360],
-                          scale: [1, 1.07, 1],
-                        }}
-                        transition={{
-                          duration: 0.85,
-                          repeat: Infinity,
-                          ease: 'easeInOut',
-                        }}
-                        className="flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-strong text-white shadow-mg-card"
-                      >
-                        <Dices className="h-7 w-7" aria-hidden="true" />
-                      </m.span>
-                    </div>
+                    <m.span
+                      animate={{ rotate: 360 }}
+                      transition={{
+                        duration: 1.4,
+                        repeat: Infinity,
+                        ease: 'linear',
+                      }}
+                      className="btn-glass-accent flex h-14 w-14 items-center justify-center rounded-2xl"
+                    >
+                      <Dices className="h-6 w-6" strokeWidth={1.5} aria-hidden="true" />
+                    </m.span>
                     <p className="mt-4 font-heading text-sm font-semibold text-ink-primary">
-                      Đang chốt điểm đến hợp gu nhất...
+                      Đang chọn điểm đến phù hợp nhất...
                     </p>
                     <p className="mt-1 text-xs text-ink-muted">
-                      Cân nhắc thời tiết, tâm trạng & ngân sách của bạn
+                      Cân nhắc thời tiết, tâm trạng và ngân sách của bạn
                     </p>
                   </m.div>
                 ) : picked ? (
                   <m.div
                     key={`picked-${picked.place.id}`}
-                    initial={{ opacity: 0, rotateY: -22, scale: 0.93 }}
-                    animate={{ opacity: 1, rotateY: 0, scale: 1 }}
-                    exit={{ opacity: 0, rotateY: 18, scale: 0.95 }}
-                    transition={{ type: 'spring', stiffness: 340, damping: 26 }}
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
                     className="relative space-y-4"
                   >
-                    <CelebrationBurst />
-
-                    <div className="relative aspect-[16/9] overflow-hidden rounded-2xl bg-subtle">
+                    <div className="relative aspect-[16/10] overflow-hidden rounded-2xl bg-subtle">
                       {!imgFailed ? (
                         <img
                           src={picked.place.imageUrl}
@@ -467,97 +390,72 @@ export function QuickPickModal({
                       ) : (
                         <div className="flex h-full w-full flex-col items-center justify-center bg-subtle p-4 text-center">
                           <MapPin
-                            className="mb-1.5 h-8 w-8 text-brand-strong opacity-75"
+                            className="mb-1.5 h-6 w-6 text-ink-muted"
+                            strokeWidth={1.5}
                             aria-hidden="true"
                           />
-                          <span className="font-heading text-sm font-semibold text-ink-primary">
+                          <span className="font-heading text-sm font-medium text-ink-secondary">
                             {picked.place.name}
                           </span>
                         </div>
                       )}
 
-                      <span
-                        className={`absolute left-3 top-3 rounded-full px-3 py-1 text-xs font-semibold backdrop-blur-md ${
-                          CATEGORY_META[picked.place.category].badgeBg
-                        }`}
-                      >
+                      <span className="absolute left-3 top-3 rounded-full border border-white/20 bg-slate-950/35 px-2.5 py-0.5 text-[11px] font-medium text-white/95 backdrop-blur-md">
                         {CATEGORY_META[picked.place.category].label}
                       </span>
 
-                      <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-slate-900/75 px-2.5 py-1 font-mono text-xs font-semibold text-white tabular-nums backdrop-blur-md">
-                        <MapPin className="h-3 w-3" aria-hidden="true" />
+                      <span className="absolute right-3 top-3 rounded-full border border-white/20 bg-slate-950/35 px-2.5 py-0.5 font-mono text-[11px] font-medium text-white/95 tabular-nums backdrop-blur-md">
                         {picked.distanceKm.toFixed(1)} km
                       </span>
-
-                      {typeof picked.place.matchPercent === 'number' && (
-                        <m.span
-                          initial={{ scale: 0.8, opacity: 0 }}
-                          animate={{ scale: 1, opacity: 1 }}
-                          transition={{
-                            delay: 0.12,
-                            type: 'spring',
-                            stiffness: 420,
-                            damping: 22,
-                          }}
-                          className="absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-full bg-brand-strong/95 px-3 py-1 font-mono text-xs font-bold text-white shadow-mg-sm tabular-nums backdrop-blur-md"
-                        >
-                          <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                          {picked.place.matchPercent}% hợp gu
-                        </m.span>
-                      )}
                     </div>
 
                     <div>
                       <div className="flex items-start justify-between gap-2">
-                        <h3 className="font-heading text-lg font-bold text-ink-primary">
+                        <h3 className="font-heading text-[17px] font-semibold tracking-tight text-ink-primary">
                           {picked.place.name}
                         </h3>
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-subtle px-2 py-0.5 font-mono text-xs font-semibold text-ink-primary">
+                        <span className="inline-flex shrink-0 items-center gap-1 pt-0.5 font-mono text-xs font-medium text-ink-primary tabular-nums">
                           <Star
-                            className="h-3.5 w-3.5 fill-amber-400 text-amber-500"
+                            className="h-3.5 w-3.5 fill-amber-400/90 text-amber-400"
+                            strokeWidth={1.5}
                             aria-hidden="true"
                           />
                           {picked.place.rating.toFixed(1)}
                         </span>
                       </div>
-                      <p className="mt-1 text-xs text-ink-muted">
-                        {picked.place.address}
+                      <p className="mt-0.5 text-xs text-ink-muted">
+                        {picked.place.district} · {picked.place.address}
+                      </p>
+                      <p className="mt-2.5 text-[13px] leading-relaxed text-ink-secondary">
+                        {picked.place.reason}
                       </p>
                     </div>
 
-                    <div className="flex items-start gap-2 rounded-xl border border-line-subtle bg-subtle px-3.5 py-2.5 text-xs font-medium text-ink-secondary">
-                      <Sparkles
-                        className="mt-0.5 h-4 w-4 shrink-0 text-brand-strong"
-                        aria-hidden="true"
-                      />
-                      <span>{picked.place.reason}</span>
-                    </div>
-
-                    <div className="flex items-center justify-between rounded-xl border border-line-subtle px-3.5 py-2.5 text-sm">
-                      <span className="text-ink-secondary">Ước tính / người</span>
-                      <span className="font-mono font-semibold text-brand-strong tabular-nums">
+                    <div className="flex items-center justify-between border-t border-white/10 pt-3 text-sm">
+                      <span className="text-xs text-ink-muted">Ước tính / người</span>
+                      <span className="font-mono text-sm font-semibold text-ink-primary tabular-nums">
                         {formatShortVnd(getEstimatedPerPerson(picked.place.price))}
                       </span>
                     </div>
 
-                    {/* Actions */}
-                    <div className="flex flex-col gap-2 pt-1 sm:flex-row">
+                    {/* Translucent Glass Actions */}
+                    <div className="flex flex-col gap-2 pt-0.5 sm:flex-row">
                       {safeGoogleMapsUrl ? (
                         <m.a
                           href={safeGoogleMapsUrl}
                           target="_blank"
                           rel="noopener noreferrer"
                           whileTap={{ scale: 0.97 }}
-                          className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-brand-strong px-4 text-sm font-bold text-white shadow-mg-sm transition-opacity duration-150 hover:opacity-95"
+                          className="btn-glass-accent inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-semibold"
                         >
-                          <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                          Chốt đi ngay
+                          <span>Chỉ đường ngay</span>
+                          <ArrowUpRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                         </m.a>
                       ) : (
                         <Link
                           to={`/places/${picked.place.id}`}
                           onClick={onClose}
-                          className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-brand-strong px-4 text-sm font-bold text-white shadow-mg-sm"
+                          className="btn-glass-accent inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold"
                         >
                           Xem địa điểm
                         </Link>
@@ -568,9 +466,9 @@ export function QuickPickModal({
                           type="button"
                           whileTap={{ scale: 0.97 }}
                           onClick={handleReroll}
-                          className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-line-subtle bg-surface px-4 text-sm font-semibold text-ink-primary transition-colors duration-150 hover:border-line-strong hover:bg-subtle"
+                          className="btn-glass-light inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-medium"
                         >
-                          <RefreshCw className="h-4 w-4" aria-hidden="true" />
+                          <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
                           Đổi quán khác
                         </m.button>
                       ) : excludePlaceIds.length > 0 ? (
@@ -578,9 +476,9 @@ export function QuickPickModal({
                           type="button"
                           whileTap={{ scale: 0.97 }}
                           onClick={handleResetLoop}
-                          className="inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-line-subtle bg-surface px-4 text-sm font-semibold text-ink-primary transition-colors duration-150 hover:border-line-strong hover:bg-subtle"
+                          className="btn-glass-light inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-medium"
                         >
-                          <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                          <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.6} aria-hidden="true" />
                           Quay lại từ đầu
                         </m.button>
                       ) : null}
@@ -590,7 +488,7 @@ export function QuickPickModal({
                       <Link
                         to={`/places/${picked.place.id}`}
                         onClick={onClose}
-                        className="text-xs font-semibold text-brand-strong hover:underline"
+                        className="text-xs font-medium text-ink-secondary transition-colors hover:text-brand-strong"
                       >
                         Xem chi tiết giá & đánh giá →
                       </Link>
@@ -599,45 +497,45 @@ export function QuickPickModal({
                 ) : isExhausted ? (
                   <m.div
                     key="quick-pick-exhausted"
-                    initial={{ opacity: 0, y: 10 }}
+                    initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
+                    exit={{ opacity: 0, y: -6 }}
                     className="space-y-4 py-4 text-center"
                   >
-                    <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-subtle text-brand-strong">
-                      <RotateCcw className="h-6 w-6" aria-hidden="true" />
+                    <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-line-subtle bg-white/10 text-brand-strong">
+                      <RotateCcw className="h-5 w-5" strokeWidth={1.5} aria-hidden="true" />
                     </span>
                     <div>
-                      <h3 className="font-heading text-base font-bold text-ink-primary">
-                        Bạn đã xem hết các quán khớp bộ lọc!
+                      <h3 className="font-heading text-base font-semibold text-ink-primary">
+                        Bạn đã xem hết các quán khớp bộ lọc
                       </h3>
                       <p className="mt-1 text-sm text-ink-secondary">
-                        Bấm quay lại từ đầu để xem lại từ Top 1 hoặc nới rộng bán kính / ngân sách nhé.
+                        Quay lại từ đầu để xem lại từ Top 1 hoặc nới rộng bán kính / ngân sách nhé.
                       </p>
                     </div>
                     <m.button
                       type="button"
                       whileTap={{ scale: 0.97 }}
                       onClick={handleResetLoop}
-                      className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-brand-strong px-4 text-sm font-bold text-white shadow-mg-sm transition-opacity duration-150 hover:opacity-95"
+                      className="btn-glass-accent inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold"
                     >
-                      <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                      <RotateCcw className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" />
                       Quay lại từ đầu
                     </m.button>
                   </m.div>
                 ) : fallback ? (
                   <m.div
                     key="quick-pick-fallback"
-                    initial={{ opacity: 0, y: 10 }}
+                    initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
+                    exit={{ opacity: 0, y: -6 }}
                     className="space-y-4 py-2 text-center"
                   >
-                    <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-subtle text-brand-strong">
-                      <Compass className="h-6 w-6" aria-hidden="true" />
+                    <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-line-subtle bg-white/10 text-brand-strong">
+                      <Compass className="h-5 w-5" strokeWidth={1.5} aria-hidden="true" />
                     </span>
                     <div>
-                      <h3 className="font-heading text-base font-bold text-ink-primary">
+                      <h3 className="font-heading text-base font-semibold text-ink-primary">
                         Tìm nhanh trên Google Maps
                       </h3>
                       <p className="mt-1 text-sm text-ink-secondary">
@@ -653,17 +551,19 @@ export function QuickPickModal({
                             href={suggestion.safeUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="flex min-h-[46px] items-center justify-between gap-2 rounded-xl border border-line-subtle bg-subtle/70 px-4 py-2.5 text-sm font-semibold text-ink-primary transition-colors hover:border-brand-strong hover:bg-subtle"
+                            className="btn-glass-light flex min-h-[44px] items-center justify-between gap-2 rounded-xl px-4 py-2.5 text-sm font-medium text-ink-primary"
                           >
                             <span className="inline-flex items-center gap-2">
                               <Compass
                                 className="h-4 w-4 shrink-0 text-brand-strong"
+                                strokeWidth={1.5}
                                 aria-hidden="true"
                               />
                               <span>{suggestion.label}</span>
                             </span>
                             <ExternalLink
-                              className="h-4 w-4 shrink-0 text-ink-muted"
+                              className="h-3.5 w-3.5 shrink-0 text-ink-muted"
+                              strokeWidth={1.6}
                               aria-hidden="true"
                             />
                           </a>
@@ -676,9 +576,9 @@ export function QuickPickModal({
                         type="button"
                         whileTap={{ scale: 0.97 }}
                         onClick={handleResetLoop}
-                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-line-subtle bg-surface px-4 text-sm font-semibold text-ink-primary hover:border-line-strong hover:bg-subtle"
+                        className="btn-glass-light inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-4 text-sm font-medium"
                       >
-                        <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                        <RotateCcw className="h-4 w-4" strokeWidth={1.6} aria-hidden="true" />
                         Quay lại từ đầu
                       </m.button>
                     )}
@@ -691,8 +591,8 @@ export function QuickPickModal({
                     exit={{ opacity: 0 }}
                     className="py-6 text-center"
                   >
-                    <p className="text-sm font-medium text-ink-secondary">
-                      Chưa tìm thấy quán khớp bộ lọc hiện tại. Hãy nới rộng ngân sách hoặc bán kính để MoodGo gợi ý thêm nhé!
+                    <p className="text-sm text-ink-secondary">
+                      Chưa tìm thấy quán khớp bộ lọc hiện tại. Hãy nới rộng ngân sách hoặc bán kính để MoodGo gợi ý thêm nhé.
                     </p>
                   </m.div>
                 )}
@@ -701,6 +601,7 @@ export function QuickPickModal({
           </m.div>
         </m.div>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 }
