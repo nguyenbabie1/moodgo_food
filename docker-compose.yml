@@ -1,0 +1,88 @@
+# ==============================================================================
+# MoodGo Local Infrastructure Stack
+# Services: PostgreSQL 16 + PostGIS 3.4, Redis 7, MinIO + Bucket Initializer
+# Usage:
+#   cp .env.example .env
+#   docker compose up -d
+# ==============================================================================
+
+services:
+  postgres:
+    image: postgis/postgis:16-3.4-alpine
+    container_name: moodgo-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-moodgo}
+      POSTGRES_USER: ${POSTGRES_USER:-moodgo_dev}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-moodgo_dev_pass}
+      TZ: Asia/Ho_Chi_Minh
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-moodgo_dev} -d ${POSTGRES_DB:-moodgo}",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - moodgo-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: moodgo-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+    networks:
+      - moodgo-net
+
+  minio:
+    # Community-maintained drop-in MinIO image (official minio/minio public images were discontinued)
+    image: pgsty/minio:latest
+    container_name: moodgo-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-moodgo_minio_dev}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-moodgo_minio_dev_pass}
+    ports:
+      - "127.0.0.1:${MINIO_API_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9000/minio/health/live || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - moodgo-net
+
+volumes:
+  postgres_data:
+    name: moodgo_postgres_data
+  redis_data:
+    name: moodgo_redis_data
+  minio_data:
+    name: moodgo_minio_data
+
+networks:
+  moodgo-net:
+    name: moodgo-net
+    driver: bridge
