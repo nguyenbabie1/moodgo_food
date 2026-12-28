@@ -1,17 +1,16 @@
 # Multi-stage Dockerfile for MoodGo Backend (Spring Boot 3.3 + Java 21)
 # Works identically on Render Free Tier, Koyeb, Railway, and self-hosted VPS.
 
-FROM eclipse-temurin:21-jdk-alpine AS build
+FROM maven:3.9.9-eclipse-temurin-21-alpine AS build
 WORKDIR /workspace
 
-# Copy Maven wrapper, mirror settings, and pom first for layer caching
-COPY .mvn .mvn
-COPY mvnw pom.xml maven-settings.xml ./
-RUN chmod +x mvnw && ./mvnw -B -s maven-settings.xml -Dmaven.artifact.threads=2 dependency:go-offline
+# Copy pom and Google Maven mirror settings first for layer caching (avoids repo.maven.apache.org 429)
+COPY pom.xml maven-settings.xml ./
+RUN mvn -B -s maven-settings.xml -Dmaven.artifact.threads=2 dependency:go-offline
 
 # Copy source and build fat JAR
 COPY src src
-RUN ./mvnw -B -s maven-settings.xml -Dmaven.artifact.threads=2 package -DskipTests
+RUN mvn -B -s maven-settings.xml -Dmaven.artifact.threads=2 package -DskipTests
 
 FROM eclipse-temurin:21-jre-alpine AS runtime
 WORKDIR /app
