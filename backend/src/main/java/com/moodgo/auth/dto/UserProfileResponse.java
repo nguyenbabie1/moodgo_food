@@ -3,6 +3,7 @@ package com.moodgo.auth.dto;
 import com.moodgo.auth.entity.Role;
 import com.moodgo.auth.entity.User;
 
+import java.time.Instant;
 import java.util.UUID;
 
 public record UserProfileResponse(
@@ -10,7 +11,11 @@ public record UserProfileResponse(
         String email,
         String fullName,
         Role role,
-        Integer reputationScore
+        Integer reputationScore,
+        String avatarUrl,
+        String bio,
+        Instant lastLoginAt,
+        Instant createdAt
 ) {
 
     public static UserProfileResponse from(User user) {
@@ -19,7 +24,11 @@ public record UserProfileResponse(
                 user.getEmail(),
                 user.getFullName(),
                 user.getRole(),
-                user.getReputationScore()
+                user.getReputationScore(),
+                user.getAvatarUrl(),
+                user.getBio(),
+                user.getLastLoginAt(),
+                user.getCreatedAt()
         );
     }
 }

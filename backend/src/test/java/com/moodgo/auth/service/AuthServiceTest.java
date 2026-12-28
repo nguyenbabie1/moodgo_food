@@ -3,6 +3,7 @@ package com.moodgo.auth.service;
 import com.moodgo.auth.dto.AuthResponse;
 import com.moodgo.auth.dto.LoginRequest;
 import com.moodgo.auth.dto.RegisterRequest;
+import com.moodgo.auth.dto.UpdateProfileRequest;
 import com.moodgo.auth.dto.UserProfileResponse;
 import com.moodgo.auth.entity.Role;
 import com.moodgo.auth.entity.User;
@@ -40,6 +41,9 @@ class AuthServiceTest {
 
     @Mock
     private JwtService jwtService;
+
+    @Mock
+    private AccessLogService accessLogService;
 
     @InjectMocks
     private AuthService authService;
@@ -103,6 +107,7 @@ class AuthServiceTest {
 
         when(userRepository.findByEmail("alice@moodgo.vn")).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("StrongPass123", "$2a$10$hashedPassword")).thenReturn(true);
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
         when(jwtService.generateToken(userId, "alice@moodgo.vn", Role.USER)).thenReturn("jwt-login-token");
 
         AuthResponse response = authService.login(new LoginRequest("ALICE@moodgo.vn", "StrongPass123"));
@@ -110,6 +115,8 @@ class AuthServiceTest {
         assertThat(response.accessToken()).isEqualTo("jwt-login-token");
         assertThat(response.tokenType()).isEqualTo("Bearer");
         assertThat(response.user().reputationScore()).isEqualTo(15);
+        assertThat(user.getLastLoginAt()).isNotNull();
+        verify(accessLogService).record(userId, "alice@moodgo.vn", AccessLogService.ACTION_LOGIN_SUCCESS, null, null, "/api/auth/login", 200);
     }
 
     @Test
@@ -167,5 +174,43 @@ class AuthServiceTest {
 
         assertThatThrownBy(() -> authService.getCurrentUser(missingId))
                 .isInstanceOf(ResourceNotFoundException.class);
+    }
+
+    @Test
+    void updateProfileShouldSaveValidMediaAvatarAndRejectUnsafeUrls() {
+        UUID userId = UUID.randomUUID();
+        User user = User.builder()
+                .id(userId)
+                .email("alice@moodgo.vn")
+                .fullName("Old Name")
+                .role(Role.USER)
+                .reputationScore(10)
+                .build();
+
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(userRepository.save(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        String validAvatar = "/api/media/11111111-2222-3333-4444-555555555555.webp";
+        UserProfileResponse updated = authService.updateProfile(
+                userId,
+                new UpdateProfileRequest("  New Name  ", "  Thích phở Hà Nội  ", validAvatar),
+                "1.2.3.4",
+                "Chrome"
+        );
+
+        assertThat(updated.fullName()).isEqualTo("New Name");
+        assertThat(updated.bio()).isEqualTo("Thích phở Hà Nội");
+        assertThat(updated.avatarUrl()).isEqualTo(validAvatar);
+        verify(accessLogService).record(userId, "alice@moodgo.vn", AccessLogService.ACTION_PROFILE_UPDATE, "1.2.3.4", "Chrome", "/api/auth/me", 200);
+
+        assertThatThrownBy(() -> authService.updateProfile(
+                userId,
+                new UpdateProfileRequest("New Name", null, "javascript:alert(1)")
+        )).isInstanceOf(IllegalArgumentException.class);
+
+        assertThatThrownBy(() -> authService.updateProfile(
+                userId,
+                new UpdateProfileRequest("New Name", null, "http://insecure.example.com/a.jpg")
+        )).isInstanceOf(IllegalArgumentException.class);
     }
 }
