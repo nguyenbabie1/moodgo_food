@@ -20,6 +20,7 @@ import { SharedPlanPage } from './features/dayplan/SharedPlanPage';
 import { ExploreMapPage } from './features/explore/ExploreMapPage';
 import { HomePage } from './features/home/HomePage';
 import { PlaceDetailPage } from './features/places/PlaceDetailPage';
+import { ProfilePage } from './features/profile/ProfilePage';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -36,8 +37,9 @@ function getRouteIndex(pathname: string): number {
   if (pathname.startsWith('/places')) return 2;
   if (pathname === '/day-planner' || pathname.startsWith('/plans')) return 3;
   if (pathname.startsWith('/admin')) return 4;
-  if (pathname === '/login') return 5;
-  if (pathname === '/register') return 6;
+  if (pathname === '/profile') return 5;
+  if (pathname === '/login') return 6;
+  if (pathname === '/register') return 7;
   return 0;
 }
 
@@ -100,6 +102,7 @@ function AnimatedRoutes() {
             <Route path="/day-planner" element={<DayPlannerPage />} />
             <Route path="/plans/:slug" element={<SharedPlanPage />} />
             <Route path="/admin" element={<AdminPlacesPage />} />
+            <Route path="/profile" element={<ProfilePage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />

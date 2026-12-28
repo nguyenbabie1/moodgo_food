@@ -16,6 +16,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useWeatherTheme } from '../context/WeatherThemeContext';
 import { AmbientSceneBackdrop } from './AmbientSceneBackdrop';
+import { UserAvatar } from './UserAvatar';
 import { WeatherSkyToggle } from './WeatherSkyToggle';
 
 interface LayoutProps {
@@ -223,19 +224,33 @@ export function Layout({ children }: LayoutProps) {
               />
             ) : isAuthenticated && user ? (
               <div className="flex shrink-0 items-center gap-2">
-                <div className="flex shrink-0 items-center gap-2 rounded-full border border-white/25 bg-white/15 py-1 pl-1 pr-3 backdrop-blur-sm">
-                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white text-xs font-bold text-slate-950">
-                    {user.fullName.charAt(0).toUpperCase()}
-                  </span>
-                  <div className="hidden min-w-0 leading-tight xl:block">
-                    <p className="max-w-[110px] truncate text-xs font-semibold text-white">
-                      {user.fullName}
-                    </p>
-                    <p className="whitespace-nowrap text-[11px] font-medium text-amber-200">
-                      Uy tín: {user.reputationScore}
-                    </p>
-                  </div>
-                </div>
+                <m.div whileTap={{ scale: 0.96 }} className="shrink-0">
+                  <Link
+                    to="/profile"
+                    aria-label={`Hồ sơ cá nhân của ${user.fullName}`}
+                    className={`flex shrink-0 items-center gap-2 rounded-full border py-1 pl-1 pr-2.5 backdrop-blur-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 sm:pr-3 ${
+                      location.pathname === '/profile'
+                        ? 'border-amber-300/60 bg-white/25'
+                        : 'border-white/25 bg-white/15 hover:border-white/40 hover:bg-white/20'
+                    }`}
+                  >
+                    <UserAvatar
+                      fullName={user.fullName}
+                      email={user.email}
+                      avatarUrl={user.avatarUrl}
+                      size="xs"
+                      highlightAdmin={isAdmin}
+                    />
+                    <div className="min-w-0 leading-tight">
+                      <p className="max-w-[76px] truncate text-xs font-semibold text-white sm:max-w-[110px]">
+                        {user.fullName}
+                      </p>
+                      <p className="hidden whitespace-nowrap text-[11px] font-medium text-amber-200 xl:block">
+                        Uy tín: {user.reputationScore ?? 0}
+                      </p>
+                    </div>
+                  </Link>
+                </m.div>
                 <m.button
                   type="button"
                   whileTap={{ scale: 0.96 }}

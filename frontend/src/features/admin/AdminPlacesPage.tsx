@@ -1,5 +1,10 @@
-import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { AnimatePresence, m } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import {
@@ -16,8 +21,14 @@ import {
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
+  Users,
   XCircle,
 } from 'lucide-react';
+import {
+  AdminUserListResponse,
+  AdminUserRoleFilter,
+  getAdminUsersApi,
+} from '../../api/adminUsers';
 import { extractApiErrorMessage } from '../../api/client';
 import {
   approvePlaceApi,
@@ -28,6 +39,11 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { CATEGORY_META, formatVnd } from '../../data/samplePlaces';
 import { buildSafeGoogleMapsUrl } from '../../utils/url';
+import { AdminUsersTab } from './AdminUsersTab';
+
+type AdminTabId = 'places' | 'users';
+
+const USERS_PAGE_SIZE = 20;
 
 interface AdminToast {
   id: number;
@@ -63,9 +79,30 @@ export function AdminPlacesPage() {
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const queryClient = useQueryClient();
 
+  const [activeTab, setActiveTab] = useState<AdminTabId>('places');
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
   const [toast, setToast] = useState<AdminToast | null>(null);
+
+  // Registered Accounts tab state
+  const [userSearchInput, setUserSearchInput] = useState('');
+  const [debouncedUserSearch, setDebouncedUserSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] =
+    useState<AdminUserRoleFilter>('ALL');
+  const [userPage, setUserPage] = useState(0);
+
+  useEffect(() => {
+    const trimmed = userSearchInput.trim();
+    if (trimmed === debouncedUserSearch) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedUserSearch(trimmed);
+      setUserPage(0);
+    }, 300);
+
+    return () => window.clearTimeout(timer);
+  }, [userSearchInput, debouncedUserSearch]);
 
   const isAdmin = isAuthenticated && user?.role === 'ADMIN';
 
@@ -83,6 +120,30 @@ export function AdminPlacesPage() {
     enabled: isAdmin,
     staleTime: 15 * 1000,
     retry: 1,
+  });
+
+  const usersQuery = useQuery<AdminUserListResponse>({
+    queryKey: [
+      'admin',
+      'users',
+      {
+        search: debouncedUserSearch,
+        role: userRoleFilter,
+        page: userPage,
+        size: USERS_PAGE_SIZE,
+      },
+    ],
+    queryFn: () =>
+      getAdminUsersApi({
+        search: debouncedUserSearch,
+        role: userRoleFilter,
+        page: userPage,
+        size: USERS_PAGE_SIZE,
+      }),
+    enabled: isAdmin,
+    staleTime: 15 * 1000,
+    retry: 1,
+    placeholderData: keepPreviousData,
   });
 
   const approveMutation = useMutation({
@@ -187,6 +248,21 @@ export function AdminPlacesPage() {
   }
 
   const pendingPlaces = pendingQuery.data ?? [];
+  const totalRegisteredAccounts = usersQuery.data
+    ? usersQuery.data.totalAdmins + usersQuery.data.totalUsers
+    : null;
+
+  const handleRoleFilterChange = (role: AdminUserRoleFilter) => {
+    setUserRoleFilter(role);
+    setUserPage(0);
+  };
+
+  const handleResetUserFilters = () => {
+    setUserSearchInput('');
+    setDebouncedUserSearch('');
+    setUserRoleFilter('ALL');
+    setUserPage(0);
+  };
 
   return (
     <div className="space-y-6">
@@ -218,49 +294,170 @@ export function AdminPlacesPage() {
       </AnimatePresence>
 
       {/* Header Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-line-subtle bg-surface p-5 shadow-mg-card backdrop-blur-2xl sm:p-6">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <Link
-              to="/"
-              className="btn-glass-light inline-flex h-8 w-8 items-center justify-center rounded-full text-ink-secondary hover:text-ink-primary"
-              aria-label="Quay lại trang chủ"
-            >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            </Link>
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-status-verified-border bg-status-verified-bg px-2.5 py-0.5 text-[11px] font-semibold text-status-verified">
-              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-              Admin Moderation
-            </span>
+      <header className="space-y-4 rounded-3xl border border-line-subtle bg-surface p-5 shadow-mg-card backdrop-blur-2xl sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Link
+                to="/"
+                className="btn-glass-light inline-flex h-8 w-8 items-center justify-center rounded-full text-ink-secondary hover:text-ink-primary"
+                aria-label="Quay lại trang chủ"
+              >
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              </Link>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-status-verified-border bg-status-verified-bg px-2.5 py-0.5 text-[11px] font-semibold text-status-verified">
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                Admin Moderation
+              </span>
+            </div>
+            <h1 className="font-heading text-xl font-bold tracking-tight text-ink-primary sm:text-2xl">
+              {activeTab === 'places'
+                ? 'Kiểm duyệt địa điểm cộng đồng'
+                : 'Quản lý tài khoản đăng ký'}
+            </h1>
+            <p className="text-xs text-ink-secondary sm:text-sm">
+              {activeTab === 'places'
+                ? 'Xác minh tọa độ, giá 2 tầng và hình ảnh trước khi hiển thị công khai trên bản đồ MoodGo.'
+                : 'Theo dõi người dùng đăng ký, phân quyền quản trị viên và điểm uy tín cộng đồng MoodGo.'}
+            </p>
           </div>
-          <h1 className="font-heading text-xl font-bold tracking-tight text-ink-primary sm:text-2xl">
-            Kiểm duyệt địa điểm cộng đồng
-          </h1>
-          <p className="text-xs text-ink-secondary sm:text-sm">
-            Xác minh tọa độ, giá 2 tầng và hình ảnh trước khi hiển thị công khai trên bản đồ MoodGo.
-          </p>
+
+          {activeTab === 'places' && (
+            <div className="flex items-center gap-2.5">
+              <span className="rounded-full border border-line-subtle bg-white/10 px-3.5 py-1.5 font-mono text-xs font-semibold text-ink-primary tabular-nums">
+                {pendingPlaces.length} chờ duyệt
+              </span>
+              <m.button
+                type="button"
+                whileTap={{ scale: 0.96 }}
+                onClick={() => pendingQuery.refetch()}
+                disabled={pendingQuery.isFetching}
+                className="btn-glass-light inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold disabled:opacity-60"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${pendingQuery.isFetching ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>Làm mới</span>
+              </m.button>
+            </div>
+          )}
         </div>
 
-        <div className="flex items-center gap-2.5">
-          <span className="rounded-full border border-line-subtle bg-white/10 px-3.5 py-1.5 font-mono text-xs font-semibold text-ink-primary tabular-nums">
-            {pendingPlaces.length} chờ duyệt
-          </span>
-          <m.button
+        {/* Pill Tab Switcher */}
+        <div
+          role="tablist"
+          aria-label="Danh mục quản trị"
+          className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-2xl border border-line-subtle bg-white/[0.05] p-1.5"
+        >
+          <button
             type="button"
-            whileTap={{ scale: 0.96 }}
-            onClick={() => pendingQuery.refetch()}
-            disabled={pendingQuery.isFetching}
-            className="btn-glass-light inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold disabled:opacity-60"
+            role="tab"
+            id="admin-tab-places"
+            aria-selected={activeTab === 'places'}
+            aria-controls="admin-panel-places"
+            onClick={() => setActiveTab('places')}
+            className={`relative inline-flex min-h-[40px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-colors sm:text-sm ${
+              activeTab === 'places'
+                ? 'text-brand-strong'
+                : 'text-ink-secondary hover:text-ink-primary'
+            }`}
           >
-            <RefreshCw
-              className={`h-3.5 w-3.5 ${pendingQuery.isFetching ? 'animate-spin' : ''}`}
-              aria-hidden="true"
-            />
-            <span>Làm mới</span>
-          </m.button>
+            {activeTab === 'places' && (
+              <m.span
+                layoutId="admin-active-tab-pill"
+                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                className="btn-glass-accent pointer-events-none absolute inset-0 rounded-xl"
+                aria-hidden="true"
+              />
+            )}
+            <span className="relative z-10 inline-flex items-center gap-2">
+              <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Duyệt địa điểm</span>
+              <span
+                className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
+                  activeTab === 'places'
+                    ? 'bg-white/15 text-brand-strong'
+                    : 'bg-white/10 text-ink-primary'
+                }`}
+              >
+                {pendingPlaces.length}
+              </span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            id="admin-tab-users"
+            aria-selected={activeTab === 'users'}
+            aria-controls="admin-panel-users"
+            onClick={() => setActiveTab('users')}
+            className={`relative inline-flex min-h-[40px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-colors sm:text-sm ${
+              activeTab === 'users'
+                ? 'text-brand-strong'
+                : 'text-ink-secondary hover:text-ink-primary'
+            }`}
+          >
+            {activeTab === 'users' && (
+              <m.span
+                layoutId="admin-active-tab-pill"
+                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                className="btn-glass-accent pointer-events-none absolute inset-0 rounded-xl"
+                aria-hidden="true"
+              />
+            )}
+            <span className="relative z-10 inline-flex items-center gap-2">
+              <Users className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Tài khoản đăng ký</span>
+              <span
+                className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
+                  activeTab === 'users'
+                    ? 'bg-white/15 text-brand-strong'
+                    : 'bg-white/10 text-ink-primary'
+                }`}
+              >
+                {totalRegisteredAccounts !== null
+                  ? totalRegisteredAccounts.toLocaleString('vi-VN')
+                  : '…'}
+              </span>
+            </span>
+          </button>
         </div>
       </header>
 
+      {/* Tab Panel: Registered Accounts */}
+      {activeTab === 'users' ? (
+        <div
+          id="admin-panel-users"
+          role="tabpanel"
+          aria-labelledby="admin-tab-users"
+        >
+          <AdminUsersTab
+            data={usersQuery.data}
+            isLoading={usersQuery.isLoading}
+            isFetching={usersQuery.isFetching}
+            isError={usersQuery.isError}
+            error={usersQuery.error}
+            isPlaceholderData={usersQuery.isPlaceholderData}
+            searchInput={userSearchInput}
+            onSearchInputChange={setUserSearchInput}
+            roleFilter={userRoleFilter}
+            onRoleFilterChange={handleRoleFilterChange}
+            page={userPage}
+            onPageChange={setUserPage}
+            onRefresh={() => {
+              void usersQuery.refetch();
+            }}
+            onResetFilters={handleResetUserFilters}
+          />
+        </div>
+      ) : (
+        <div
+          id="admin-panel-places"
+          role="tabpanel"
+          aria-labelledby="admin-tab-places"
+        >
       {/* Content States */}
       {pendingQuery.isLoading ? (
         <AdminSkeletonList />
@@ -479,6 +676,8 @@ export function AdminPlacesPage() {
               );
             })}
           </AnimatePresence>
+        </div>
+      )}
         </div>
       )}
     </div>

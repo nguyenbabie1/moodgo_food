@@ -30,6 +30,8 @@ interface AuthContextValue {
   login: (payload: LoginRequest) => Promise<UserProfile>;
   register: (payload: RegisterRequest) => Promise<UserProfile>;
   logout: () => void;
+  refreshUser: () => Promise<UserProfile | null>;
+  setUserProfile: (profile: UserProfile) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -126,6 +128,25 @@ export function AuthProvider({ children }: AuthProviderProps) {
     return authData.user;
   }, []);
 
+  const setUserProfile = useCallback((profile: UserProfile) => {
+    setUser(profile);
+  }, []);
+
+  const refreshUser = useCallback(async (): Promise<UserProfile | null> => {
+    const activeToken = getStoredToken();
+    if (!activeToken) {
+      setUser(null);
+      return null;
+    }
+    try {
+      const profile = await getMeApi();
+      setUser(profile);
+      return profile;
+    } catch {
+      return null;
+    }
+  }, []);
+
   const value: AuthContextValue = {
     user,
     token,
@@ -134,6 +155,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
     login,
     register,
     logout,
+    refreshUser,
+    setUserProfile,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
