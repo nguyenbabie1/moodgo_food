@@ -16,6 +16,8 @@ import java.time.Month;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.Locale;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 @Slf4j
 @Service
@@ -24,12 +26,16 @@ public class WeatherService {
     public static final ZoneId HANOI_ZONE = ZoneId.of("Asia/Ho_Chi_Minh");
     public static final String CACHE_KEY_PREFIX = "moodgo:weather:";
     public static final Duration CACHE_TTL = Duration.ofMinutes(30);
+    private static final Duration REDIS_BACKOFF = Duration.ofMinutes(5);
+    private static final int MAX_LOCAL_CACHE_ENTRIES = 500;
     private static final double GRID_STEP = 0.02;
 
     private final OpenMeteoClient openMeteoClient;
     private final StringRedisTemplate stringRedisTemplate;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final ConcurrentHashMap<String, LocalCacheEntry> localCache = new ConcurrentHashMap<>();
+    private final AtomicReference<Instant> redisUnavailableUntil = new AtomicReference<>(Instant.EPOCH);
 
     @Autowired
     public WeatherService(
@@ -120,7 +126,16 @@ public class WeatherService {
     }
 
     private WeatherResponse readFromCache(String redisKey) {
-        if (stringRedisTemplate == null) {
+        Instant now = Instant.now(clock);
+        LocalCacheEntry local = localCache.get(redisKey);
+        if (local != null) {
+            if (now.isBefore(local.expiresAt())) {
+                return local.value();
+            }
+            localCache.remove(redisKey);
+        }
+
+        if (stringRedisTemplate == null || now.isBefore(redisUnavailableUntil.get())) {
             return null;
         }
         try {
@@ -128,23 +143,37 @@ public class WeatherService {
             if (json == null || json.isBlank()) {
                 return null;
             }
-            return objectMapper.readValue(json, WeatherResponse.class);
+            WeatherResponse parsed = objectMapper.readValue(json, WeatherResponse.class);
+            putLocalCache(redisKey, parsed, now);
+            return parsed;
         } catch (Exception ex) {
-            log.warn("Redis unavailable while reading weather cache for key {}: {}", redisKey, ex.getMessage());
+            redisUnavailableUntil.set(now.plus(REDIS_BACKOFF));
+            log.warn("Redis unavailable while reading weather cache for key {} (backing off 5m): {}", redisKey, ex.getMessage());
             return null;
         }
     }
 
     private void writeToCache(String redisKey, WeatherResponse response) {
-        if (stringRedisTemplate == null) {
+        Instant now = Instant.now(clock);
+        putLocalCache(redisKey, response, now);
+
+        if (stringRedisTemplate == null || now.isBefore(redisUnavailableUntil.get())) {
             return;
         }
         try {
             String json = objectMapper.writeValueAsString(response);
             stringRedisTemplate.opsForValue().set(redisKey, json, CACHE_TTL);
         } catch (Exception ex) {
-            log.warn("Redis unavailable while writing weather cache for key {}: {}", redisKey, ex.getMessage());
+            redisUnavailableUntil.set(now.plus(REDIS_BACKOFF));
+            log.warn("Redis unavailable while writing weather cache for key {} (backing off 5m): {}", redisKey, ex.getMessage());
         }
+    }
+
+    private void putLocalCache(String key, WeatherResponse response, Instant now) {
+        if (localCache.size() >= MAX_LOCAL_CACHE_ENTRIES) {
+            localCache.clear();
+        }
+        localCache.put(key, new LocalCacheEntry(response, now.plus(CACHE_TTL)));
     }
 
     private WeatherResponse buildHanoiSeasonalFallback(
@@ -159,26 +188,40 @@ public class WeatherService {
         int humidity;
         int weatherCode;
 
-        switch (month) {
-            case DECEMBER, JANUARY, FEBRUARY -> {
-                tempC = 17.0;
-                humidity = 75;
-                weatherCode = 3;
-            }
-            case MARCH, APRIL -> {
-                tempC = 23.0;
-                humidity = 85;
-                weatherCode = 51;
-            }
-            case MAY, JUNE, JULY, AUGUST -> {
-                tempC = 33.0;
-                humidity = 72;
-                weatherCode = 1;
-            }
-            default -> {
-                tempC = 25.0;
-                humidity = 68;
-                weatherCode = 0;
+        if (latitude < 14.5) {
+            // Southern Vietnam (TP.HCM, Mekong Delta, Phu Quoc): tropical warm year-round
+            boolean rainySeason = month.getValue() >= 5 && month.getValue() <= 11;
+            tempC = rainySeason ? 29.0 : 32.0;
+            humidity = rainySeason ? 82 : 68;
+            weatherCode = rainySeason ? 61 : 1;
+        } else if (latitude < 18.0) {
+            // Central Vietnam (Da Nang, Hue, Nha Trang)
+            boolean rainySeason = month.getValue() >= 9 && month.getValue() <= 12;
+            tempC = rainySeason ? 24.0 : 30.0;
+            humidity = rainySeason ? 84 : 70;
+            weatherCode = rainySeason ? 51 : 0;
+        } else {
+            switch (month) {
+                case DECEMBER, JANUARY, FEBRUARY -> {
+                    tempC = 17.0;
+                    humidity = 75;
+                    weatherCode = 3;
+                }
+                case MARCH, APRIL -> {
+                    tempC = 23.0;
+                    humidity = 85;
+                    weatherCode = 51;
+                }
+                case MAY, JUNE, JULY, AUGUST -> {
+                    tempC = 33.0;
+                    humidity = 72;
+                    weatherCode = 1;
+                }
+                default -> {
+                    tempC = 25.0;
+                    humidity = 68;
+                    weatherCode = 0;
+                }
             }
         }
 
@@ -305,5 +348,8 @@ public class WeatherService {
     }
 
     private record TimeSlotInfo(String code, String labelVi) {
+    }
+
+    private record LocalCacheEntry(WeatherResponse value, Instant expiresAt) {
     }
 }

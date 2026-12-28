@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   AnimatePresence,
@@ -12,15 +12,32 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { Layout } from './components/Layout';
 import { AuthProvider } from './context/AuthContext';
 import { WeatherThemeProvider } from './context/WeatherThemeContext';
-import { AdminPlacesPage } from './features/admin/AdminPlacesPage';
-import { LoginPage } from './features/auth/LoginPage';
-import { RegisterPage } from './features/auth/RegisterPage';
-import { DayPlannerPage } from './features/dayplan/DayPlannerPage';
-import { SharedPlanPage } from './features/dayplan/SharedPlanPage';
-import { ExploreMapPage } from './features/explore/ExploreMapPage';
 import { HomePage } from './features/home/HomePage';
-import { PlaceDetailPage } from './features/places/PlaceDetailPage';
-import { ProfilePage } from './features/profile/ProfilePage';
+
+const ExploreMapPage = lazy(() =>
+  import('./features/explore/ExploreMapPage').then((mod) => ({ default: mod.ExploreMapPage }))
+);
+const PlaceDetailPage = lazy(() =>
+  import('./features/places/PlaceDetailPage').then((mod) => ({ default: mod.PlaceDetailPage }))
+);
+const DayPlannerPage = lazy(() =>
+  import('./features/dayplan/DayPlannerPage').then((mod) => ({ default: mod.DayPlannerPage }))
+);
+const SharedPlanPage = lazy(() =>
+  import('./features/dayplan/SharedPlanPage').then((mod) => ({ default: mod.SharedPlanPage }))
+);
+const AdminPlacesPage = lazy(() =>
+  import('./features/admin/AdminPlacesPage').then((mod) => ({ default: mod.AdminPlacesPage }))
+);
+const ProfilePage = lazy(() =>
+  import('./features/profile/ProfilePage').then((mod) => ({ default: mod.ProfilePage }))
+);
+const LoginPage = lazy(() =>
+  import('./features/auth/LoginPage').then((mod) => ({ default: mod.LoginPage }))
+);
+const RegisterPage = lazy(() =>
+  import('./features/auth/RegisterPage').then((mod) => ({ default: mod.RegisterPage }))
+);
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -30,6 +47,17 @@ const queryClient = new QueryClient({
     },
   },
 });
+
+function RouteLoadingFallback() {
+  return (
+    <div className="mx-auto flex min-h-[55vh] max-w-5xl items-center justify-center px-4 py-16">
+      <div className="flex items-center gap-3 rounded-2xl border border-white/15 bg-slate-950/60 px-5 py-3 text-sm text-white/80 backdrop-blur-xl">
+        <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-amber-300" />
+        <span>Đang tải giao diện...</span>
+      </div>
+    </div>
+  );
+}
 
 function getRouteIndex(pathname: string): number {
   if (pathname === '/') return 0;
@@ -57,7 +85,6 @@ function AnimatedRoutes() {
 
   return (
     <>
-      {/* Subtle top route-change glass shimmer line */}
       {!prefersReducedMotion && (
         <m.div
           key={`progress-${location.pathname}`}
@@ -95,18 +122,20 @@ function AnimatedRoutes() {
           }
           className="w-full will-change-transform"
         >
-          <Routes location={location}>
-            <Route path="/" element={<HomePage />} />
-            <Route path="/explore" element={<ExploreMapPage />} />
-            <Route path="/places/:id" element={<PlaceDetailPage />} />
-            <Route path="/day-planner" element={<DayPlannerPage />} />
-            <Route path="/plans/:slug" element={<SharedPlanPage />} />
-            <Route path="/admin" element={<AdminPlacesPage />} />
-            <Route path="/profile" element={<ProfilePage />} />
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/register" element={<RegisterPage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+          <Suspense fallback={<RouteLoadingFallback />}>
+            <Routes location={location}>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/explore" element={<ExploreMapPage />} />
+              <Route path="/places/:id" element={<PlaceDetailPage />} />
+              <Route path="/day-planner" element={<DayPlannerPage />} />
+              <Route path="/plans/:slug" element={<SharedPlanPage />} />
+              <Route path="/admin" element={<AdminPlacesPage />} />
+              <Route path="/profile" element={<ProfilePage />} />
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Suspense>
         </m.div>
       </AnimatePresence>
     </>
