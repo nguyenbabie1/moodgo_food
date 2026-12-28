@@ -6,6 +6,7 @@ import com.moodgo.places.dto.PlaceTagDto;
 import com.moodgo.places.dto.PlaceUpsertRequest;
 import com.moodgo.places.entity.PlaceCategory;
 import com.moodgo.places.entity.PlaceStatus;
+import com.moodgo.places.provider.ExternalPlaceCandidate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.RowMapper;
@@ -397,6 +398,137 @@ public class PlaceSpatialRepository {
         }
         String trimmed = value.trim();
         return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    public int countActiveNearby(double latitude, double longitude, double radiusMeters) {
+        String sql = """
+                SELECT COUNT(*)
+                FROM places p
+                WHERE p.status = 'ACTIVE'
+                  AND ST_DWithin(p.location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography, :radiusMeters)
+                """;
+        Integer count = jdbcTemplate.queryForObject(
+                sql,
+                new MapSqlParameterSource()
+                        .addValue("lat", latitude)
+                        .addValue("lng", longitude)
+                        .addValue("radiusMeters", radiusMeters),
+                Integer.class
+        );
+        return count != null ? count : 0;
+    }
+
+    public boolean isSyncCellFresh(String gridKey, int ttlHours) {
+        String sql = """
+                SELECT COUNT(*)
+                FROM geo_sync_cells
+                WHERE grid_key = :gridKey
+                  AND synced_at >= NOW() - (:ttlHours * INTERVAL '1 hour')
+                """;
+        Integer count = jdbcTemplate.queryForObject(
+                sql,
+                new MapSqlParameterSource()
+                        .addValue("gridKey", gridKey)
+                        .addValue("ttlHours", ttlHours),
+                Integer.class
+        );
+        return count != null && count > 0;
+    }
+
+    public void markSyncCell(String gridKey, String provider, int placesSynced) {
+        String sql = """
+                INSERT INTO geo_sync_cells (grid_key, provider, places_synced, synced_at)
+                VALUES (:gridKey, :provider, :placesSynced, NOW())
+                ON CONFLICT (grid_key) DO UPDATE
+                SET provider = EXCLUDED.provider,
+                    places_synced = EXCLUDED.places_synced,
+                    synced_at = NOW()
+                """;
+        jdbcTemplate.update(
+                sql,
+                new MapSqlParameterSource()
+                        .addValue("gridKey", gridKey)
+                        .addValue("provider", provider)
+                        .addValue("placesSynced", placesSynced)
+        );
+    }
+
+    public boolean upsertExternalPlace(ExternalPlaceCandidate candidate) {
+        // Avoid duplicating existing curated places with the same name within 40 meters
+        String dedupeSql = """
+                SELECT COUNT(*)
+                FROM places p
+                WHERE LOWER(p.name) = LOWER(:name)
+                  AND ST_DWithin(p.location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography, 40)
+                  AND (p.external_source IS NULL OR p.external_place_id <> :externalPlaceId)
+                """;
+        Integer duplicateCount = jdbcTemplate.queryForObject(
+                dedupeSql,
+                new MapSqlParameterSource()
+                        .addValue("name", candidate.name())
+                        .addValue("lat", candidate.latitude())
+                        .addValue("lng", candidate.longitude())
+                        .addValue("externalPlaceId", candidate.externalPlaceId()),
+                Integer.class
+        );
+        if (duplicateCount != null && duplicateCount > 0) {
+            return false;
+        }
+
+        String defaultOpenHours = "{\"default\":{\"open\":\"07:00\",\"close\":\"22:30\"}}";
+        String sql = """
+                INSERT INTO places (
+                    id, name, category, location, address, district, province,
+                    open_hours_json, avg_price_min, avg_price_max, entrance_fee, parking_fee,
+                    google_maps_url, cover_image_key, avg_rating, review_count, status,
+                    external_source, external_place_id, last_synced_at, created_at, updated_at
+                )
+                VALUES (
+                    :id, :name, :category, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography,
+                    :address, :district, :province,
+                    CAST(:openHoursJson AS jsonb), :avgPriceMin, :avgPriceMax, :entranceFee, :parkingFee,
+                    :googleMapsUrl, :coverImageKey, :avgRating, :reviewCount, 'ACTIVE',
+                    :externalSource, :externalPlaceId, NOW(), NOW(), NOW()
+                )
+                ON CONFLICT (external_source, external_place_id)
+                WHERE external_source IS NOT NULL AND external_place_id IS NOT NULL
+                DO UPDATE SET
+                    name = EXCLUDED.name,
+                    address = EXCLUDED.address,
+                    district = COALESCE(EXCLUDED.district, places.district),
+                    province = COALESCE(EXCLUDED.province, places.province),
+                    google_maps_url = COALESCE(EXCLUDED.google_maps_url, places.google_maps_url),
+                    cover_image_key = COALESCE(places.cover_image_key, EXCLUDED.cover_image_key),
+                    avg_rating = EXCLUDED.avg_rating,
+                    review_count = EXCLUDED.review_count,
+                    last_synced_at = NOW(),
+                    updated_at = NOW()
+                """;
+
+        int affected = jdbcTemplate.update(
+                sql,
+                new MapSqlParameterSource()
+                        .addValue("id", UUID.randomUUID())
+                        .addValue("name", candidate.name())
+                        .addValue("category", candidate.category().name())
+                        .addValue("lat", candidate.latitude())
+                        .addValue("lng", candidate.longitude())
+                        .addValue("address", candidate.address())
+                        .addValue("district", trimToNull(candidate.district()))
+                        .addValue("province", trimToNull(candidate.province()))
+                        .addValue("openHoursJson", defaultOpenHours)
+                        .addValue("avgPriceMin", candidate.avgPriceMin())
+                        .addValue("avgPriceMax", candidate.avgPriceMax())
+                        .addValue("entranceFee", candidate.entranceFee())
+                        .addValue("parkingFee", candidate.parkingFee())
+                        .addValue("googleMapsUrl", trimToNull(candidate.googleMapsUrl()))
+                        .addValue("coverImageKey", trimToNull(candidate.coverImageKey()))
+                        .addValue("avgRating", candidate.avgRating())
+                        .addValue("reviewCount", candidate.reviewCount())
+                        .addValue("externalSource", candidate.externalSource())
+                        .addValue("externalPlaceId", candidate.externalPlaceId())
+        );
+        return affected > 0;
     }
 
     private RowMapper<PlaceRow> placeRowMapper() {

@@ -10,6 +10,7 @@ import com.moodgo.places.dto.PlaceUpsertRequest;
 import com.moodgo.places.entity.Place;
 import com.moodgo.places.entity.PlaceCategory;
 import com.moodgo.places.entity.PlaceStatus;
+import com.moodgo.places.provider.LivePlaceDiscoveryService;
 import com.moodgo.places.repository.ContextTagRepository;
 import com.moodgo.places.repository.PlaceRepository;
 import com.moodgo.places.repository.PlaceRow;
@@ -55,15 +56,17 @@ public class PlaceService {
     private final PlaceSpatialRepository placeSpatialRepository;
     private final ContextTagRepository contextTagRepository;
     private final PlaceRepository placeRepository;
+    private final LivePlaceDiscoveryService livePlaceDiscoveryService;
     private final Clock clock;
 
     @Autowired
     public PlaceService(
             PlaceSpatialRepository placeSpatialRepository,
             ContextTagRepository contextTagRepository,
-            PlaceRepository placeRepository
+            PlaceRepository placeRepository,
+            LivePlaceDiscoveryService livePlaceDiscoveryService
     ) {
-        this(placeSpatialRepository, contextTagRepository, placeRepository, Clock.system(HANOI_ZONE));
+        this(placeSpatialRepository, contextTagRepository, placeRepository, livePlaceDiscoveryService, Clock.system(HANOI_ZONE));
     }
 
     public PlaceService(
@@ -71,22 +74,24 @@ public class PlaceService {
             ContextTagRepository contextTagRepository,
             Clock clock
     ) {
-        this(placeSpatialRepository, contextTagRepository, null, clock);
+        this(placeSpatialRepository, contextTagRepository, null, null, clock);
     }
 
     public PlaceService(
             PlaceSpatialRepository placeSpatialRepository,
             ContextTagRepository contextTagRepository,
             PlaceRepository placeRepository,
+            LivePlaceDiscoveryService livePlaceDiscoveryService,
             Clock clock
     ) {
         this.placeSpatialRepository = placeSpatialRepository;
         this.contextTagRepository = contextTagRepository;
         this.placeRepository = placeRepository;
+        this.livePlaceDiscoveryService = livePlaceDiscoveryService;
         this.clock = clock;
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public List<PlaceSummaryResponse> findNearby(
             double latitude,
             double longitude,
@@ -100,6 +105,10 @@ public class PlaceService {
         double safeRadiusKm = Math.max(MIN_RADIUS_KM, Math.min(radiusKm, MAX_RADIUS_KM));
         double radiusMeters = safeRadiusKm * 1000.0;
         int queryLimit = openNowOnly ? Math.min(safeLimit * 3, 200) : safeLimit;
+
+        if (livePlaceDiscoveryService != null) {
+            livePlaceDiscoveryService.ensurePlacesForArea(latitude, longitude, safeRadiusKm);
+        }
 
         List<PlaceRow> rows = placeSpatialRepository.findNearby(
                 latitude, longitude, radiusMeters, category, maxBudget, queryLimit

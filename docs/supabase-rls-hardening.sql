@@ -25,6 +25,7 @@ ALTER TABLE IF EXISTS public.day_plan_items        ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.vote_rooms            ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.vote_room_candidates  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.user_access_logs      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE IF EXISTS public.geo_sync_cells        ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.flyway_schema_history ENABLE ROW LEVEL SECURITY;
 
 -- Thu hồi quyền trực tiếp của anon & authenticated trên schema public

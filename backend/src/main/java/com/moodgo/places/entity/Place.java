@@ -100,6 +100,18 @@ public class Place {
     @Column(name = "created_by")
     private UUID createdBy;
 
+    @Column(name = "external_source", length = 30)
+    private String externalSource;
+
+    @Column(name = "external_place_id", length = 160)
+    private String externalPlaceId;
+
+    @Column(name = "province", length = 100)
+    private String province;
+
+    @Column(name = "last_synced_at")
+    private Instant lastSyncedAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
