@@ -90,7 +90,11 @@ public class SecurityConfig {
                                 "/api/places/suggest",
                                 "/api/places/*/price-updates",
                                 "/api/places/*/price-updates/confirm",
+                                "/api/places/*/reviews",
                                 "/api/media/upload"
+                        ).authenticated()
+                        .requestMatchers(HttpMethod.DELETE,
+                                "/api/places/*/reviews/*"
                         ).authenticated()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/places/**").hasRole("ADMIN")

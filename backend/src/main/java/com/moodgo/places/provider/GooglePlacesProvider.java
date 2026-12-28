@@ -38,6 +38,7 @@ public class GooglePlacesProvider implements ExternalPlaceProvider {
     public static final Pattern SAFE_PHOTO_NAME_PATTERN = Pattern.compile(
             "^places/[A-Za-z0-9_-]{4,160}/photos/[A-Za-z0-9_-]{4,320}$"
     );
+    public static final Pattern SAFE_PLACE_ID_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{8,160}$");
 
     private static final String GOOGLE_PLACES_NEARBY_URL = "https://places.googleapis.com/v1/places:searchNearby";
     private static final String GOOGLE_PLACES_TEXT_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText";
@@ -52,8 +53,10 @@ public class GooglePlacesProvider implements ExternalPlaceProvider {
     );
     private static final Duration TEXT_SEARCH_CACHE_TTL = Duration.ofMinutes(15);
     private static final Duration PHOTO_CACHE_TTL = Duration.ofHours(24);
+    private static final Duration REVIEWS_CACHE_TTL = Duration.ofHours(12);
     private static final int MAX_SEARCH_CACHE_ENTRIES = 200;
     private static final int MAX_PHOTO_CACHE_ENTRIES = 120;
+    private static final int MAX_REVIEWS_CACHE_ENTRIES = 300;
 
     private final PlacesProviderProperties properties;
     private final RestClient restClient;
@@ -61,6 +64,7 @@ public class GooglePlacesProvider implements ExternalPlaceProvider {
     private final AtomicInteger dailyCalls = new AtomicInteger(0);
     private final ConcurrentHashMap<String, CacheEntry<List<ExternalPlaceCandidate>>> textSearchCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, CacheEntry<LoadedMedia>> photoCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CacheEntry<List<GoogleReviewDto>>> reviewsCache = new ConcurrentHashMap<>();
 
     public GooglePlacesProvider(PlacesProviderProperties properties) {
         this.properties = properties;
@@ -251,6 +255,82 @@ public class GooglePlacesProvider implements ExternalPlaceProvider {
         }
         photoCache.put(cacheKey, new CacheEntry<>(loaded, now.plus(PHOTO_CACHE_TTL)));
         return loaded;
+    }
+
+    /**
+     * Fetches up to 5 top Google Maps reviews for a Google Place ID (cached 12h in RAM).
+     */
+    public List<GoogleReviewDto> fetchPlaceReviews(String googlePlaceId) {
+        if (googlePlaceId == null || !SAFE_PLACE_ID_PATTERN.matcher(googlePlaceId.trim()).matches()) {
+            return List.of();
+        }
+        String cleanId = googlePlaceId.trim();
+        Instant now = Instant.now();
+        CacheEntry<List<GoogleReviewDto>> cached = reviewsCache.get(cleanId);
+        if (cached != null && now.isBefore(cached.expiresAt())) {
+            return cached.value();
+        }
+        if (!isEnabled()) {
+            return List.of();
+        }
+        if (dailyCalls.incrementAndGet() > properties.resolvedGoogleDailyLimit()) {
+            log.warn("Google Places daily quota cap ({}) reached while fetching reviews.", properties.resolvedGoogleDailyLimit());
+            return List.of();
+        }
+
+        try {
+            JsonNode root = restClient.get()
+                    .uri(GOOGLE_PLACES_API_BASE + "places/" + cleanId + "?languageCode=vi")
+                    .header("X-Goog-Api-Key", properties.googleApiKey().trim())
+                    .header("X-Goog-FieldMask", "reviews")
+                    .retrieve()
+                    .body(JsonNode.class);
+
+            List<GoogleReviewDto> out = new ArrayList<>();
+            if (root != null && root.path("reviews").isArray()) {
+                for (JsonNode rev : root.path("reviews")) {
+                    String authorName = rev.path("authorAttribution").path("displayName").asText("Người dùng Google").trim();
+                    String avatarUrl = safeHttpsOrNull(rev.path("authorAttribution").path("photoUri").asText(""));
+                    String authorUri = safeHttpsOrNull(rev.path("authorAttribution").path("uri").asText(""));
+                    int rating = Math.max(1, Math.min(5, rev.path("rating").asInt(5)));
+                    String relativeTime = rev.path("relativePublishTimeDescription").asText("").trim();
+                    String text = rev.path("text").path("text").asText("").trim();
+                    if (text.isEmpty()) {
+                        text = rev.path("originalText").path("text").asText("").trim();
+                    }
+                    String publishTime = rev.path("publishTime").asText("").trim();
+                    out.add(new GoogleReviewDto(
+                            authorName,
+                            avatarUrl,
+                            authorUri,
+                            rating,
+                            relativeTime,
+                            text,
+                            publishTime.isEmpty() ? null : publishTime
+                    ));
+                    if (out.size() >= 5) {
+                        break;
+                    }
+                }
+            }
+
+            if (reviewsCache.size() >= MAX_REVIEWS_CACHE_ENTRIES) {
+                reviewsCache.clear();
+            }
+            reviewsCache.put(cleanId, new CacheEntry<>(out, now.plus(REVIEWS_CACHE_TTL)));
+            return out;
+        } catch (Exception ex) {
+            log.warn("Google Places fetchPlaceReviews failed for {}: {}", cleanId, ex.getMessage());
+            return List.of();
+        }
+    }
+
+    private String safeHttpsOrNull(String url) {
+        if (url == null || url.isBlank()) {
+            return null;
+        }
+        String trimmed = url.trim();
+        return trimmed.startsWith("https://") && !trimmed.contains(" ") ? trimmed : null;
     }
 
     public static boolean isValidPhotoName(String photoName) {
