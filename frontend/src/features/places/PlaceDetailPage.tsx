@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { getPlaceByIdApi, PlaceItem } from '../../api/places';
 import { GpsMap } from '../../components/GpsMap';
+import { PlaceReviewsSection } from '../../components/PlaceReviewsSection';
 import { PriceBreakdownCard } from '../../components/PriceBreakdownCard';
 import {
   calculateDistanceKm,
@@ -339,6 +340,15 @@ export function PlaceDetailPage() {
           )}
         </div>
       </div>
+
+      {/* Direct MoodGo & Google Maps Reviews */}
+      {place.source === 'api' && (
+        <PlaceReviewsSection
+          placeId={place.id}
+          placeName={place.name}
+          fallbackGoogleMapsUrl={safeGoogleMapsUrl}
+        />
+      )}
     </div>
   );
 }
