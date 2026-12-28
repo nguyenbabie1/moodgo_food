@@ -13,7 +13,7 @@ spring:
     baseline-version: ${FLYWAY_BASELINE_VERSION:0}
   data:
     redis:
-      host: ${REDIS_HOST:}
+      host: ${REDIS_HOST:localhost}
       timeout: 800ms
 
 app:
