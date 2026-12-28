@@ -4,14 +4,14 @@
 FROM eclipse-temurin:21-jdk-alpine AS build
 WORKDIR /workspace
 
-# Copy Maven wrapper and pom first for layer caching
+# Copy Maven wrapper, mirror settings, and pom first for layer caching
 COPY .mvn .mvn
-COPY mvnw pom.xml ./
-RUN chmod +x mvnw && ./mvnw -B dependency:go-offline
+COPY mvnw pom.xml maven-settings.xml ./
+RUN chmod +x mvnw && ./mvnw -B -s maven-settings.xml -Dmaven.artifact.threads=2 dependency:go-offline
 
 # Copy source and build fat JAR
 COPY src src
-RUN ./mvnw -B package -DskipTests
+RUN ./mvnw -B -s maven-settings.xml -Dmaven.artifact.threads=2 package -DskipTests
 
 FROM eclipse-temurin:21-jre-alpine AS runtime
 WORKDIR /app
