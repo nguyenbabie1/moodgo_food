@@ -16,8 +16,9 @@ import java.util.concurrent.ConcurrentHashMap;
 public class LivePlaceDiscoveryService {
 
     private static final double GRID_STEP = 0.03; // ~3.3 km cell
-    private static final int MAX_SYNC_RESULTS = 25;
+    private static final int MAX_SYNC_RESULTS = 20;
     private static final int MAX_LOCAL_CELLS = 1000;
+    private static final String GOOGLE_PROVIDER_CODE = "GOOGLE_PLACES";
 
     private final List<ExternalPlaceProvider> providers;
     private final PlaceSpatialRepository placeSpatialRepository;
@@ -37,11 +38,13 @@ public class LivePlaceDiscoveryService {
 
     /**
      * Ensures the area around (latitude, longitude) has real places cached in PostGIS.
-     * Uses L1 RAM cell cache -> PostGIS count/cell check -> Google Places (if API key configured)
-     * -> OpenStreetMap Overpass (0 VND nationwide Vietnam fallback). Never throws.
+     * - When Google Places API Key is configured: always prioritizes syncing real Google Maps
+     *   places & Google photos for any cell not yet synced by GOOGLE_PLACES (even if old seed
+     *   places exist in that area).
+     * - Otherwise falls back to OSM Overpass (0 VND) when the area has fewer than threshold places.
      */
     public void ensurePlacesForArea(double latitude, double longitude, double radiusKm) {
-        if (!isWithinVietnamBounds(latitude, longitude)) {
+        if (!isValidCoordinates(latitude, longitude)) {
             return;
         }
 
@@ -60,10 +63,32 @@ public class LivePlaceDiscoveryService {
             }
 
             try {
-                double checkRadiusMeters = Math.max(3000.0, Math.min(radiusKm * 1000.0, 10000.0));
-                int existing = placeSpatialRepository.countActiveNearby(latitude, longitude, checkRadiusMeters);
+                double checkRadiusMeters = Math.max(2000.0, Math.min(radiusKm * 1000.0, 15000.0));
                 int ttlHours = properties.resolvedSyncTtlHours();
 
+                // 1. Prioritize Google Places whenever API key is active & cell hasn't been synced by Google yet
+                ExternalPlaceProvider googleProvider = findEnabledProvider(GOOGLE_PROVIDER_CODE);
+                if (googleProvider != null) {
+                    if (placeSpatialRepository.isSyncCellFreshByProvider(gridKey, GOOGLE_PROVIDER_CODE, ttlHours)) {
+                        rememberSyncedCell(gridKey, Duration.ofHours(Math.min(ttlHours, 24)));
+                        return;
+                    }
+
+                    List<ExternalPlaceCandidate> googleCandidates = googleProvider.searchNearby(
+                            latitude, longitude, checkRadiusMeters, MAX_SYNC_RESULTS
+                    );
+                    if (!googleCandidates.isEmpty()) {
+                        int saved = upsertCandidates(googleCandidates);
+                        placeSpatialRepository.markSyncCell(gridKey, GOOGLE_PROVIDER_CODE, saved);
+                        rememberSyncedCell(gridKey, Duration.ofHours(Math.min(ttlHours, 24)));
+                        log.info("LivePlaceDiscoveryService synced {} Google Maps places (with real photos) for grid {}",
+                                saved, gridKey);
+                        return;
+                    }
+                }
+
+                // 2. Fallback to OSM Overpass (0 VND) only if area has too few places & wasn't synced recently
+                int existing = placeSpatialRepository.countActiveNearby(latitude, longitude, checkRadiusMeters);
                 if (existing >= properties.resolvedSyncThreshold()
                         || placeSpatialRepository.isSyncCellFresh(gridKey, ttlHours)) {
                     rememberSyncedCell(gridKey, Duration.ofHours(Math.min(ttlHours, 24)));
@@ -71,7 +96,7 @@ public class LivePlaceDiscoveryService {
                 }
 
                 for (ExternalPlaceProvider provider : providers) {
-                    if (!provider.isEnabled()) {
+                    if (!provider.isEnabled() || GOOGLE_PROVIDER_CODE.equals(provider.providerCode())) {
                         continue;
                     }
                     List<ExternalPlaceCandidate> candidates = provider.searchNearby(
@@ -81,21 +106,14 @@ public class LivePlaceDiscoveryService {
                         continue;
                     }
 
-                    int inserted = 0;
-                    for (ExternalPlaceCandidate candidate : candidates) {
-                        if (placeSpatialRepository.upsertExternalPlace(candidate)) {
-                            inserted++;
-                        }
-                    }
-
-                    placeSpatialRepository.markSyncCell(gridKey, provider.providerCode(), inserted);
+                    int saved = upsertCandidates(candidates);
+                    placeSpatialRepository.markSyncCell(gridKey, provider.providerCode(), saved);
                     rememberSyncedCell(gridKey, Duration.ofHours(Math.min(ttlHours, 24)));
                     log.info("LivePlaceDiscoveryService synced {} places for grid {} via {}",
-                            inserted, gridKey, provider.providerCode());
+                            saved, gridKey, provider.providerCode());
                     return;
                 }
 
-                // Short backoff in RAM if all providers returned empty/timed out
                 rememberSyncedCell(gridKey, Duration.ofMinutes(10));
             } catch (Exception ex) {
                 log.warn("Live place discovery failed for grid {}: {}", gridKey, ex.getMessage());
@@ -108,10 +126,35 @@ public class LivePlaceDiscoveryService {
         }
     }
 
+    private ExternalPlaceProvider findEnabledProvider(String code) {
+        for (ExternalPlaceProvider provider : providers) {
+            if (code.equals(provider.providerCode()) && provider.isEnabled()) {
+                return provider;
+            }
+        }
+        return null;
+    }
+
+    private int upsertCandidates(List<ExternalPlaceCandidate> candidates) {
+        int saved = 0;
+        for (ExternalPlaceCandidate candidate : candidates) {
+            if (placeSpatialRepository.upsertExternalPlace(candidate)) {
+                saved++;
+            }
+        }
+        return saved;
+    }
+
     public static String toGridKey(double latitude, double longitude) {
         double rLat = Math.round(latitude / GRID_STEP) * GRID_STEP;
         double rLng = Math.round(longitude / GRID_STEP) * GRID_STEP;
         return String.format(Locale.US, "%.2f:%.2f", rLat, rLng);
+    }
+
+    public static boolean isValidCoordinates(double latitude, double longitude) {
+        return !Double.isNaN(latitude) && !Double.isNaN(longitude)
+                && latitude >= -90.0 && latitude <= 90.0
+                && longitude >= -180.0 && longitude <= 180.0;
     }
 
     public static boolean isWithinVietnamBounds(double latitude, double longitude) {

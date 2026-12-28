@@ -33,6 +33,38 @@ class LivePlaceDiscoveryServiceTest {
     private PlaceSpatialRepository placeSpatialRepository;
 
     @Test
+    void ensurePlacesShouldAlwaysSyncGooglePlacesFirstEvenWhenSeedPlacesExist() {
+        PlacesProviderProperties props = new PlacesProviderProperties("test-key", 100, true, 10, 168);
+        LivePlaceDiscoveryService service = new LivePlaceDiscoveryService(
+                List.of(googleProvider, osmProvider),
+                placeSpatialRepository,
+                props
+        );
+
+        ExternalPlaceCandidate googleCandidate = new ExternalPlaceCandidate(
+                "GOOGLE_PLACES", "ChIJ_test_123", "Phở Thìn Bờ Hồ", PlaceCategory.FOOD,
+                21.0285, 105.8542, "61 Đinh Tiên Hoàng, Hoàn Kiếm, Hà Nội", "Hoàn Kiếm", "Hà Nội",
+                50000, 90000, 0, 5000, "https://maps.google.com/?cid=123",
+                "/api/places/google-photo?name=places/ChIJ_test_123/photos/AUc7_photo1",
+                BigDecimal.valueOf(4.6), 1200
+        );
+
+        when(googleProvider.providerCode()).thenReturn("GOOGLE_PLACES");
+        when(googleProvider.isEnabled()).thenReturn(true);
+        when(placeSpatialRepository.isSyncCellFreshByProvider(any(), eq("GOOGLE_PLACES"), eq(168))).thenReturn(false);
+        when(googleProvider.searchNearby(anyDouble(), anyDouble(), anyDouble(), anyInt()))
+                .thenReturn(List.of(googleCandidate));
+        when(placeSpatialRepository.upsertExternalPlace(googleCandidate)).thenReturn(true);
+
+        service.ensurePlacesForArea(21.0285, 105.8542, 3.0);
+
+        verify(googleProvider).searchNearby(anyDouble(), anyDouble(), anyDouble(), anyInt());
+        verify(placeSpatialRepository).upsertExternalPlace(googleCandidate);
+        verify(placeSpatialRepository).markSyncCell(any(), eq("GOOGLE_PLACES"), eq(1));
+        verify(osmProvider, never()).searchNearby(anyDouble(), anyDouble(), anyDouble(), anyInt());
+    }
+
+    @Test
     void ensurePlacesShouldFallbackToOsmWhenGoogleDisabledAndUpsertPlaces() {
         PlacesProviderProperties props = new PlacesProviderProperties("", 100, true, 10, 168);
         LivePlaceDiscoveryService service = new LivePlaceDiscoveryService(
@@ -48,11 +80,12 @@ class LivePlaceDiscoveryServiceTest {
                 "https://images.unsplash.com/photo-1509042239860-f550ce710b93", BigDecimal.valueOf(4.4), 25
         );
 
+        when(googleProvider.providerCode()).thenReturn("GOOGLE_PLACES");
+        when(googleProvider.isEnabled()).thenReturn(false);
         when(placeSpatialRepository.countActiveNearby(anyDouble(), anyDouble(), anyDouble())).thenReturn(0);
         when(placeSpatialRepository.isSyncCellFresh(any(), eq(168))).thenReturn(false);
-        when(googleProvider.isEnabled()).thenReturn(false);
-        when(osmProvider.isEnabled()).thenReturn(true);
         when(osmProvider.providerCode()).thenReturn("OSM_OVERPASS");
+        when(osmProvider.isEnabled()).thenReturn(true);
         when(osmProvider.searchNearby(anyDouble(), anyDouble(), anyDouble(), anyInt())).thenReturn(List.of(candidate));
         when(placeSpatialRepository.upsertExternalPlace(candidate)).thenReturn(true);
 
@@ -67,18 +100,9 @@ class LivePlaceDiscoveryServiceTest {
     }
 
     @Test
-    void ensurePlacesShouldSkipWhenOutsideVietnamBounds() {
-        PlacesProviderProperties props = new PlacesProviderProperties("", 100, true, 10, 168);
-        LivePlaceDiscoveryService service = new LivePlaceDiscoveryService(
-                List.of(osmProvider),
-                placeSpatialRepository,
-                props
-        );
-
-        service.ensurePlacesForArea(48.8566, 2.3522, 5.0); // Paris
-
-        assertThat(LivePlaceDiscoveryService.isWithinVietnamBounds(10.7769, 106.7009)).isTrue();
-        assertThat(LivePlaceDiscoveryService.isWithinVietnamBounds(48.8566, 2.3522)).isFalse();
-        verify(placeSpatialRepository, never()).countActiveNearby(anyDouble(), anyDouble(), anyDouble());
+    void isValidCoordinatesShouldRejectInvalidLatLng() {
+        assertThat(LivePlaceDiscoveryService.isValidCoordinates(10.7769, 106.7009)).isTrue();
+        assertThat(LivePlaceDiscoveryService.isValidCoordinates(95.0, 106.7009)).isFalse();
+        assertThat(LivePlaceDiscoveryService.isValidCoordinates(Double.NaN, 106.7009)).isFalse();
     }
 }

@@ -84,7 +84,8 @@ public class PlaceSpatialRepository {
         }
 
         sql.append("""
-                 ORDER BY ST_Distance(p.location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography) ASC,
+                 ORDER BY CASE WHEN p.external_source = 'GOOGLE_PLACES' THEN 0 ELSE 1 END,
+                          ST_Distance(p.location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography) ASC,
                           p.avg_rating DESC
                  LIMIT :limit
                 """);
@@ -435,6 +436,25 @@ public class PlaceSpatialRepository {
         return count != null && count > 0;
     }
 
+    public boolean isSyncCellFreshByProvider(String gridKey, String provider, int ttlHours) {
+        String sql = """
+                SELECT COUNT(*)
+                FROM geo_sync_cells
+                WHERE grid_key = :gridKey
+                  AND provider = :provider
+                  AND synced_at >= NOW() - (:ttlHours * INTERVAL '1 hour')
+                """;
+        Integer count = jdbcTemplate.queryForObject(
+                sql,
+                new MapSqlParameterSource()
+                        .addValue("gridKey", gridKey)
+                        .addValue("provider", provider)
+                        .addValue("ttlHours", ttlHours),
+                Integer.class
+        );
+        return count != null && count > 0;
+    }
+
     public void markSyncCell(String gridKey, String provider, int placesSynced) {
         String sql = """
                 INSERT INTO geo_sync_cells (grid_key, provider, places_synced, synced_at)
@@ -454,24 +474,50 @@ public class PlaceSpatialRepository {
     }
 
     public boolean upsertExternalPlace(ExternalPlaceCandidate candidate) {
-        // Avoid duplicating existing curated places with the same name within 40 meters
+        // Check if a curated/OSM place with the same name already exists within 40 meters
         String dedupeSql = """
-                SELECT COUNT(*)
+                SELECT p.id
                 FROM places p
                 WHERE LOWER(p.name) = LOWER(:name)
                   AND ST_DWithin(p.location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography, 40)
                   AND (p.external_source IS NULL OR p.external_place_id <> :externalPlaceId)
+                LIMIT 1
                 """;
-        Integer duplicateCount = jdbcTemplate.queryForObject(
+        List<UUID> existingIds = jdbcTemplate.query(
                 dedupeSql,
                 new MapSqlParameterSource()
                         .addValue("name", candidate.name())
                         .addValue("lat", candidate.latitude())
                         .addValue("lng", candidate.longitude())
                         .addValue("externalPlaceId", candidate.externalPlaceId()),
-                Integer.class
+                (rs, rowNum) -> rs.getObject("id", UUID.class)
         );
-        if (duplicateCount != null && duplicateCount > 0) {
+        if (!existingIds.isEmpty()) {
+            // Upgrade existing place with real Google photo & Google Maps link if available
+            if ("GOOGLE_PLACES".equals(candidate.externalSource())
+                    && candidate.coverImageKey() != null
+                    && candidate.coverImageKey().startsWith("/api/places/google-photo")) {
+                String upgradeSql = """
+                        UPDATE places
+                        SET cover_image_key = :coverImageKey,
+                            google_maps_url = COALESCE(:googleMapsUrl, google_maps_url),
+                            avg_rating = :avgRating,
+                            review_count = GREATEST(review_count, :reviewCount),
+                            last_synced_at = NOW(),
+                            updated_at = NOW()
+                        WHERE id = :id
+                        """;
+                jdbcTemplate.update(
+                        upgradeSql,
+                        new MapSqlParameterSource()
+                                .addValue("id", existingIds.get(0))
+                                .addValue("coverImageKey", candidate.coverImageKey())
+                                .addValue("googleMapsUrl", trimToNull(candidate.googleMapsUrl()))
+                                .addValue("avgRating", candidate.avgRating())
+                                .addValue("reviewCount", candidate.reviewCount())
+                );
+                return true;
+            }
             return false;
         }
 
@@ -498,7 +544,10 @@ public class PlaceSpatialRepository {
                     district = COALESCE(EXCLUDED.district, places.district),
                     province = COALESCE(EXCLUDED.province, places.province),
                     google_maps_url = COALESCE(EXCLUDED.google_maps_url, places.google_maps_url),
-                    cover_image_key = COALESCE(places.cover_image_key, EXCLUDED.cover_image_key),
+                    cover_image_key = CASE
+                        WHEN EXCLUDED.cover_image_key LIKE '/api/places/google-photo%' THEN EXCLUDED.cover_image_key
+                        ELSE COALESCE(places.cover_image_key, EXCLUDED.cover_image_key)
+                    END,
                     avg_rating = EXCLUDED.avg_rating,
                     review_count = EXCLUDED.review_count,
                     last_synced_at = NOW(),
