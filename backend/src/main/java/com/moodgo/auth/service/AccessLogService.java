@@ -5,15 +5,17 @@ import com.moodgo.auth.dto.AdminAccessLogListResponse;
 import com.moodgo.auth.entity.UserAccessLog;
 import com.moodgo.auth.repository.UserAccessLogRepository;
 import jakarta.servlet.http.HttpServletRequest;
-import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -26,7 +28,6 @@ import java.util.UUID;
 
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class AccessLogService {
 
     public static final String ACTION_REGISTER = "REGISTER";
@@ -45,12 +46,31 @@ public class AccessLogService {
     );
 
     private final UserAccessLogRepository accessLogRepository;
+    private final TransactionTemplate requiresNewTx;
+
+    @Autowired
+    public AccessLogService(
+            UserAccessLogRepository accessLogRepository,
+            @Autowired(required = false) PlatformTransactionManager transactionManager
+    ) {
+        this.accessLogRepository = accessLogRepository;
+        if (transactionManager != null) {
+            TransactionTemplate template = new TransactionTemplate(transactionManager);
+            template.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            this.requiresNewTx = template;
+        } else {
+            this.requiresNewTx = null;
+        }
+    }
+
+    public AccessLogService(UserAccessLogRepository accessLogRepository) {
+        this(accessLogRepository, null);
+    }
 
     /**
-     * Records an authentication/profile access event in an independent transaction so failed
-     * login attempts are persisted even when the outer transaction rolls back.
+     * Records an authentication/profile access event within the caller's transaction
+     * so newly inserted users (e.g., during registration) satisfy the FK constraint.
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void record(
             UUID userId,
             String email,
@@ -61,19 +81,57 @@ public class AccessLogService {
             int statusCode
     ) {
         try {
-            UserAccessLog entry = UserAccessLog.builder()
-                    .userId(userId)
-                    .email(truncate(email, 255))
-                    .action(truncate(action != null ? action.trim().toUpperCase(Locale.ROOT) : "UNKNOWN", 40))
-                    .ipAddress(truncate(ipAddress, 64))
-                    .userAgent(truncate(userAgent, 300))
-                    .path(truncate(path, 200))
-                    .statusCode((short) statusCode)
-                    .build();
-            accessLogRepository.save(entry);
+            persistEntry(userId, email, action, ipAddress, userAgent, path, statusCode);
         } catch (Exception ex) {
             log.warn("Could not persist access log [action={}, email={}]: {}", action, email, ex.getMessage());
         }
+    }
+
+    /**
+     * Records an event (such as LOGIN_FAILED) in an independent REQUIRES_NEW transaction
+     * fully wrapped inside try/catch so even commit-time errors can never fail the HTTP request.
+     */
+    public void recordInNewTransaction(
+            UUID userId,
+            String email,
+            String action,
+            String ipAddress,
+            String userAgent,
+            String path,
+            int statusCode
+    ) {
+        try {
+            if (requiresNewTx != null) {
+                requiresNewTx.executeWithoutResult(status ->
+                        persistEntry(userId, email, action, ipAddress, userAgent, path, statusCode)
+                );
+            } else {
+                persistEntry(userId, email, action, ipAddress, userAgent, path, statusCode);
+            }
+        } catch (Exception ex) {
+            log.warn("Could not persist independent access log [action={}, email={}]: {}", action, email, ex.getMessage());
+        }
+    }
+
+    private void persistEntry(
+            UUID userId,
+            String email,
+            String action,
+            String ipAddress,
+            String userAgent,
+            String path,
+            int statusCode
+    ) {
+        UserAccessLog entry = UserAccessLog.builder()
+                .userId(userId)
+                .email(truncate(email, 255))
+                .action(truncate(action != null ? action.trim().toUpperCase(Locale.ROOT) : "UNKNOWN", 40))
+                .ipAddress(truncate(ipAddress, 64))
+                .userAgent(truncate(userAgent, 300))
+                .path(truncate(path, 200))
+                .statusCode((short) statusCode)
+                .build();
+        accessLogRepository.save(entry);
     }
 
     @Transactional(readOnly = true)

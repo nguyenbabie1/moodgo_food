@@ -105,15 +105,17 @@ public class AuthService {
         User user = userRepository.findByEmail(normalizedEmail).orElse(null);
 
         if (user == null || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
-            recordAccess(
-                    user != null ? user.getId() : null,
-                    normalizedEmail,
-                    AccessLogService.ACTION_LOGIN_FAILED,
-                    ipAddress,
-                    userAgent,
-                    "/api/auth/login",
-                    401
-            );
+            if (accessLogService != null) {
+                accessLogService.recordInNewTransaction(
+                        user != null ? user.getId() : null,
+                        normalizedEmail,
+                        AccessLogService.ACTION_LOGIN_FAILED,
+                        ipAddress,
+                        userAgent,
+                        "/api/auth/login",
+                        401
+                );
+            }
             throw new BadCredentialsException("Email hoặc mật khẩu không chính xác");
         }
 
