@@ -328,6 +328,40 @@ export async function getNearbyPlacesApi(
   return list.map(mapPlaceDtoToPlaceItem);
 }
 
+export interface SearchPlacesParams {
+  q: string;
+  lat?: number;
+  lng?: number;
+  radiusKm?: number;
+  limit?: number;
+}
+
+export async function searchPlacesApi(
+  params: SearchPlacesParams
+): Promise<PlaceItem[]> {
+  const trimmed = params.q.trim();
+  if (!trimmed) {
+    return [];
+  }
+  const queryParams: Record<string, string | number> = {
+    q: trimmed,
+    radiusKm: params.radiusKm ?? 15,
+    limit: params.limit ?? 12,
+  };
+  if (params.lat !== undefined && params.lng !== undefined) {
+    queryParams.lat = params.lat;
+    queryParams.lng = params.lng;
+  }
+
+  const res = await apiClient.get<ApiResponse<NearbyPlacesResponseData>>(
+    '/places/search',
+    { params: queryParams }
+  );
+
+  const list = extractPlaceList(res.data.data);
+  return list.map(mapPlaceDtoToPlaceItem);
+}
+
 export async function getPlaceByIdApi(
   id: string,
   lat?: number,

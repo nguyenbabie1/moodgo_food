@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { getNearbyPlacesApi, PlaceItem } from '../../api/places';
 import { GpsMap } from '../../components/GpsMap';
+import { PlaceSearchBar } from '../../components/PlaceSearchBar';
 import { SuggestPlaceModal } from '../../components/SuggestPlaceModal';
 import {
   calculateDistanceKm,
@@ -163,6 +164,24 @@ export function ExploreMapPage() {
               )}
               <span>Định vị</span>
             </m.button>
+          </div>
+
+          {/* Direct Place Search Bar on Map */}
+          <div className="mt-3">
+            <PlaceSearchBar
+              coords={geolocation.coords}
+              locationLabel={geolocation.locationLabel}
+              compact
+              onSelectPlace={(place) => {
+                geolocation.setManualLocation({
+                  displayName: place.address,
+                  shortLabel: place.name,
+                  latitude: place.lat,
+                  longitude: place.lng,
+                });
+                setSelectedPlaceId(place.id);
+              }}
+            />
           </div>
 
           {/* Category Filter Pills */}

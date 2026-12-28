@@ -9,17 +9,22 @@ export interface UploadedMedia {
 }
 
 const SAFE_MEDIA_KEY_PATTERN = /^[a-zA-Z0-9._/-]+$/;
+const SAFE_GOOGLE_PHOTO_PATH_PATTERN = /^\/api\/places\/google-photo\?name=places\/[A-Za-z0-9_-]{4,160}\/photos\/[A-Za-z0-9_-]{4,320}(&maxWidth=\d{2,4})?$/;
 
-function resolveApiMediaBase(): string {
+function resolveApiRoot(): string {
   const rawBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
   if (!rawBaseUrl) {
-    return '/api/media';
+    return '/api';
   }
   const normalized = rawBaseUrl.replace(/\/+$/, '');
   if (normalized.endsWith('/api')) {
-    return `${normalized}/media`;
+    return normalized;
   }
-  return `${normalized}/api/media`;
+  return `${normalized}/api`;
+}
+
+function resolveApiMediaBase(): string {
+  return `${resolveApiRoot()}/media`;
 }
 
 /**
@@ -33,6 +38,11 @@ export function resolveMediaUrl(keyOrUrl?: string | null): string | null {
 
   if (/^https:\/\//i.test(trimmed)) {
     return sanitizeExternalUrl(trimmed);
+  }
+
+  if (SAFE_GOOGLE_PHOTO_PATH_PATTERN.test(trimmed)) {
+    const suffix = trimmed.slice('/api'.length);
+    return `${resolveApiRoot()}${suffix}`;
   }
 
   const mediaBase = resolveApiMediaBase();

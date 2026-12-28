@@ -24,6 +24,7 @@ import { BudgetSlider } from '../../components/BudgetSlider';
 import { CinematicThemeHero } from '../../components/CinematicThemeHero';
 import { MoodPicker } from '../../components/MoodPicker';
 import { PlaceCard, PlaceCardSkeleton } from '../../components/PlaceCard';
+import { PlaceSearchBar } from '../../components/PlaceSearchBar';
 import {
   QuickPickButton,
   QuickPickModal,
@@ -287,6 +288,12 @@ export function HomePage() {
         <div className="divide-y divide-white/10 overflow-hidden rounded-3xl border border-line-subtle bg-surface text-ink-primary shadow-mg-card backdrop-blur-2xl">
           {/* Section A: Live Weather & GPS Context */}
           <WeatherBanner geo={geolocation} />
+
+          {/* Section A2: Direct Google Maps-style Place Search Bar */}
+          <PlaceSearchBar
+            coords={geolocation.coords}
+            locationLabel={geolocation.locationLabel}
+          />
 
           {/* Section B: Mood + Budget + Radius */}
           <div className="grid grid-cols-1 divide-y divide-white/10 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
