@@ -60,6 +60,15 @@ public class User {
     @Builder.Default
     private Map<String, Object> preferencesJson = new HashMap<>();
 
+    @Column(name = "avatar_url", columnDefinition = "text")
+    private String avatarUrl;
+
+    @Column(name = "bio", length = 240)
+    private String bio;
+
+    @Column(name = "last_login_at")
+    private Instant lastLoginAt;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
