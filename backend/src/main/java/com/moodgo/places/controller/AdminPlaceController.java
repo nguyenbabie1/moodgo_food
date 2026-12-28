@@ -1,18 +1,25 @@
 package com.moodgo.places.controller;
 
 import com.moodgo.common.ApiResponse;
+import com.moodgo.places.dto.AdminPlaceImageItem;
+import com.moodgo.places.dto.AdminPlaceImagePageResponse;
 import com.moodgo.places.dto.PlaceSummaryResponse;
+import com.moodgo.places.dto.UpdatePlaceCoverImageRequest;
+import com.moodgo.places.entity.PlaceCategory;
 import com.moodgo.places.service.PlaceService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -22,11 +29,33 @@ import java.util.UUID;
 @RequestMapping("/api/admin/places")
 @PreAuthorize("hasRole('ADMIN')")
 @RequiredArgsConstructor
-@Tag(name = "Admin Place Moderation", description = "Admin review workflow for community-suggested places (D20)")
+@Tag(name = "Admin Place Moderation", description = "Admin review workflow and cover image management for places")
 @SecurityRequirement(name = "bearerAuth")
 public class AdminPlaceController {
 
     private final PlaceService placeService;
+
+    @GetMapping
+    @Operation(summary = "List all places with pagination, search, and category filter for cover image management")
+    public ResponseEntity<ApiResponse<AdminPlaceImagePageResponse>> listPlaces(
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false) PlaceCategory category,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        AdminPlaceImagePageResponse response = placeService.listAdminPlaces(search, category, page, size);
+        return ResponseEntity.ok(ApiResponse.ok("Lấy danh sách địa điểm thành công", response));
+    }
+
+    @PatchMapping("/{id}/cover-image")
+    @Operation(summary = "Update or clear cover image for a place")
+    public ResponseEntity<ApiResponse<AdminPlaceImageItem>> updateCoverImage(
+            @PathVariable UUID id,
+            @Valid @RequestBody UpdatePlaceCoverImageRequest request
+    ) {
+        AdminPlaceImageItem updated = placeService.updatePlaceCoverImage(id, request.coverImageKey());
+        return ResponseEntity.ok(ApiResponse.ok("Cập nhật ảnh đại diện địa điểm thành công", updated));
+    }
 
     @GetMapping("/pending")
     @Operation(summary = "List all pending community-suggested places (newest first)")

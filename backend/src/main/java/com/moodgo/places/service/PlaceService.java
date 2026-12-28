@@ -1,19 +1,29 @@
 package com.moodgo.places.service;
 
 import com.moodgo.common.exception.ResourceNotFoundException;
+import com.moodgo.places.dto.AdminPlaceImageItem;
+import com.moodgo.places.dto.AdminPlaceImagePageResponse;
 import com.moodgo.places.dto.ContextTagResponse;
 import com.moodgo.places.dto.PlaceSummaryResponse;
 import com.moodgo.places.dto.PlaceTagDto;
 import com.moodgo.places.dto.PlaceUpsertRequest;
+import com.moodgo.places.entity.Place;
 import com.moodgo.places.entity.PlaceCategory;
 import com.moodgo.places.entity.PlaceStatus;
 import com.moodgo.places.repository.ContextTagRepository;
+import com.moodgo.places.repository.PlaceRepository;
 import com.moodgo.places.repository.PlaceRow;
 import com.moodgo.places.repository.PlaceSpatialRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.LocalTime;
@@ -26,6 +36,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 @Service
 public class PlaceService {
@@ -35,17 +46,24 @@ public class PlaceService {
     private static final double MIN_RADIUS_KM = 0.1;
     private static final double MAX_RADIUS_KM = 50.0;
     private static final DateTimeFormatter TIME_FORMATTER = DateTimeFormatter.ofPattern("H:mm");
+    private static final int DEFAULT_ADMIN_PAGE_SIZE = 20;
+    private static final int MAX_ADMIN_PAGE_SIZE = 100;
+    private static final Pattern SAFE_MEDIA_KEY_PATTERN = Pattern.compile(
+            "^(/api/media/)?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\\.(jpg|jpeg|png|webp)$"
+    );
 
     private final PlaceSpatialRepository placeSpatialRepository;
     private final ContextTagRepository contextTagRepository;
+    private final PlaceRepository placeRepository;
     private final Clock clock;
 
     @Autowired
     public PlaceService(
             PlaceSpatialRepository placeSpatialRepository,
-            ContextTagRepository contextTagRepository
+            ContextTagRepository contextTagRepository,
+            PlaceRepository placeRepository
     ) {
-        this(placeSpatialRepository, contextTagRepository, Clock.system(HANOI_ZONE));
+        this(placeSpatialRepository, contextTagRepository, placeRepository, Clock.system(HANOI_ZONE));
     }
 
     public PlaceService(
@@ -53,8 +71,18 @@ public class PlaceService {
             ContextTagRepository contextTagRepository,
             Clock clock
     ) {
+        this(placeSpatialRepository, contextTagRepository, null, clock);
+    }
+
+    public PlaceService(
+            PlaceSpatialRepository placeSpatialRepository,
+            ContextTagRepository contextTagRepository,
+            PlaceRepository placeRepository,
+            Clock clock
+    ) {
         this.placeSpatialRepository = placeSpatialRepository;
         this.contextTagRepository = contextTagRepository;
+        this.placeRepository = placeRepository;
         this.clock = clock;
     }
 
@@ -160,6 +188,96 @@ public class PlaceService {
     @Transactional
     public PlaceSummaryResponse rejectPlace(UUID id) {
         return transitionPlaceStatus(id, PlaceStatus.REJECTED);
+    }
+
+    @Transactional(readOnly = true)
+    public AdminPlaceImagePageResponse listAdminPlaces(String search, PlaceCategory category, int page, int size) {
+        if (placeRepository == null) {
+            throw new IllegalStateException("PlaceRepository chưa được khởi tạo");
+        }
+        int safePage = Math.max(0, page);
+        int safeSize = size <= 0 ? DEFAULT_ADMIN_PAGE_SIZE : Math.min(size, MAX_ADMIN_PAGE_SIZE);
+        Pageable pageable = PageRequest.of(safePage, safeSize, Sort.by(Sort.Direction.DESC, "createdAt"));
+
+        String trimmedSearch = search != null ? search.trim() : "";
+        Page<Place> resultPage;
+        if (!trimmedSearch.isEmpty() && category != null) {
+            String pattern = "%" + escapeLike(trimmedSearch.toLowerCase(Locale.ROOT)) + "%";
+            resultPage = placeRepository.searchAdminPlacesByCategory(category, pattern, pageable);
+        } else if (!trimmedSearch.isEmpty()) {
+            String pattern = "%" + escapeLike(trimmedSearch.toLowerCase(Locale.ROOT)) + "%";
+            resultPage = placeRepository.searchAdminPlaces(pattern, pageable);
+        } else if (category != null) {
+            resultPage = placeRepository.findByCategory(category, pageable);
+        } else {
+            resultPage = placeRepository.findAll(pageable);
+        }
+
+        List<AdminPlaceImageItem> items = resultPage.getContent().stream()
+                .map(AdminPlaceImageItem::from)
+                .toList();
+
+        return new AdminPlaceImagePageResponse(
+                items,
+                resultPage.getNumber(),
+                resultPage.getSize(),
+                resultPage.getTotalElements(),
+                resultPage.getTotalPages()
+        );
+    }
+
+    @Transactional
+    public AdminPlaceImageItem updatePlaceCoverImage(UUID id, String rawCoverImageKey) {
+        if (placeRepository == null) {
+            throw new IllegalStateException("PlaceRepository chưa được khởi tạo");
+        }
+        Place place = placeRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy địa điểm với ID: " + id));
+
+        String validatedKey = validateAndNormalizeCoverImageKey(rawCoverImageKey);
+        place.setCoverImageKey(validatedKey);
+        Place saved = placeRepository.save(place);
+        return AdminPlaceImageItem.from(saved);
+    }
+
+    private String validateAndNormalizeCoverImageKey(String rawKey) {
+        if (rawKey == null || rawKey.isBlank()) {
+            return null;
+        }
+        String trimmed = rawKey.trim();
+        if (trimmed.length() > 500 || trimmed.contains("..") || containsWhitespace(trimmed)) {
+            throw new IllegalArgumentException("Đường dẫn ảnh bìa không hợp lệ");
+        }
+        if (SAFE_MEDIA_KEY_PATTERN.matcher(trimmed).matches()) {
+            return trimmed;
+        }
+        try {
+            URI uri = new URI(trimmed);
+            if ("https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null && !uri.getHost().isBlank()) {
+                return trimmed;
+            }
+        } catch (URISyntaxException ignored) {
+            // Fall through to error
+        }
+        throw new IllegalArgumentException(
+                "Ảnh bìa chỉ chấp nhận ảnh đã tải lên (/api/media/...) hoặc đường dẫn https://"
+        );
+    }
+
+    private boolean containsWhitespace(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isWhitespace(value.charAt(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private String escapeLike(String input) {
+        return input
+                .replace("!", "!!")
+                .replace("%", "!%")
+                .replace("_", "!_");
     }
 
     private PlaceSummaryResponse transitionPlaceStatus(UUID id, PlaceStatus targetStatus) {
