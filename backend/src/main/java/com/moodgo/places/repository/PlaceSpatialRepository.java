@@ -531,6 +531,63 @@ public class PlaceSpatialRepository {
         return affected > 0;
     }
 
+    public List<PlaceRow> searchActiveByKeyword(String keyword, Double latitude, Double longitude, int limit) {
+        boolean hasCoords = latitude != null && longitude != null;
+        String distanceSelect = hasCoords
+                ? "ST_Distance(p.location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography) / 1000.0 AS distance_km"
+                : "NULL::double precision AS distance_km";
+        String orderBy = hasCoords
+                ? "CASE WHEN LOWER(p.name) LIKE :prefixPattern ESCAPE '!' THEN 0 ELSE 1 END, distance_km ASC NULLS LAST, p.avg_rating DESC"
+                : "CASE WHEN LOWER(p.name) LIKE :prefixPattern ESCAPE '!' THEN 0 ELSE 1 END, p.avg_rating DESC";
+
+        String sql = """
+                SELECT p.id,
+                       p.name,
+                       p.category,
+                       ST_Y(p.location::geometry) AS latitude,
+                       ST_X(p.location::geometry) AS longitude,
+                       %s,
+                       p.address,
+                       p.district,
+                       p.open_hours_json::text AS open_hours_json,
+                       p.avg_price_min,
+                       p.avg_price_max,
+                       p.entrance_fee,
+                       p.parking_fee,
+                       p.google_maps_url,
+                       p.cover_image_key,
+                       p.avg_rating,
+                       p.review_count,
+                       p.status
+                FROM places p
+                WHERE p.status = 'ACTIVE'
+                  AND (
+                      LOWER(p.name) LIKE :containsPattern ESCAPE '!'
+                      OR LOWER(p.address) LIKE :containsPattern ESCAPE '!'
+                      OR LOWER(COALESCE(p.district, '')) LIKE :containsPattern ESCAPE '!'
+                      OR LOWER(COALESCE(p.province, '')) LIKE :containsPattern ESCAPE '!'
+                  )
+                ORDER BY %s
+                LIMIT :limit
+                """.formatted(distanceSelect, orderBy);
+
+        String escaped = keyword.trim().toLowerCase()
+                .replace("!", "!!")
+                .replace("%", "!%")
+                .replace("_", "!_");
+
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("containsPattern", "%" + escaped + "%")
+                .addValue("prefixPattern", escaped + "%")
+                .addValue("limit", limit);
+        if (hasCoords) {
+            params.addValue("lat", latitude);
+            params.addValue("lng", longitude);
+        }
+
+        return jdbcTemplate.query(sql, params, placeRowMapper());
+    }
+
     private RowMapper<PlaceRow> placeRowMapper() {
         return (rs, rowNum) -> mapPlaceRow(rs);
     }

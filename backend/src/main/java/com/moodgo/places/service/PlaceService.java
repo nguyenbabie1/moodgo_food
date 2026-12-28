@@ -10,6 +10,8 @@ import com.moodgo.places.dto.PlaceUpsertRequest;
 import com.moodgo.places.entity.Place;
 import com.moodgo.places.entity.PlaceCategory;
 import com.moodgo.places.entity.PlaceStatus;
+import com.moodgo.places.provider.ExternalPlaceCandidate;
+import com.moodgo.places.provider.GooglePlacesProvider;
 import com.moodgo.places.provider.LivePlaceDiscoveryService;
 import com.moodgo.places.repository.ContextTagRepository;
 import com.moodgo.places.repository.PlaceRepository;
@@ -57,6 +59,7 @@ public class PlaceService {
     private final ContextTagRepository contextTagRepository;
     private final PlaceRepository placeRepository;
     private final LivePlaceDiscoveryService livePlaceDiscoveryService;
+    private final GooglePlacesProvider googlePlacesProvider;
     private final Clock clock;
 
     @Autowired
@@ -64,9 +67,10 @@ public class PlaceService {
             PlaceSpatialRepository placeSpatialRepository,
             ContextTagRepository contextTagRepository,
             PlaceRepository placeRepository,
-            LivePlaceDiscoveryService livePlaceDiscoveryService
+            LivePlaceDiscoveryService livePlaceDiscoveryService,
+            GooglePlacesProvider googlePlacesProvider
     ) {
-        this(placeSpatialRepository, contextTagRepository, placeRepository, livePlaceDiscoveryService, Clock.system(HANOI_ZONE));
+        this(placeSpatialRepository, contextTagRepository, placeRepository, livePlaceDiscoveryService, googlePlacesProvider, Clock.system(HANOI_ZONE));
     }
 
     public PlaceService(
@@ -74,7 +78,7 @@ public class PlaceService {
             ContextTagRepository contextTagRepository,
             Clock clock
     ) {
-        this(placeSpatialRepository, contextTagRepository, null, null, clock);
+        this(placeSpatialRepository, contextTagRepository, null, null, null, clock);
     }
 
     public PlaceService(
@@ -82,12 +86,14 @@ public class PlaceService {
             ContextTagRepository contextTagRepository,
             PlaceRepository placeRepository,
             LivePlaceDiscoveryService livePlaceDiscoveryService,
+            GooglePlacesProvider googlePlacesProvider,
             Clock clock
     ) {
         this.placeSpatialRepository = placeSpatialRepository;
         this.contextTagRepository = contextTagRepository;
         this.placeRepository = placeRepository;
         this.livePlaceDiscoveryService = livePlaceDiscoveryService;
+        this.googlePlacesProvider = googlePlacesProvider;
         this.clock = clock;
     }
 
@@ -133,6 +139,52 @@ public class PlaceService {
         Map<UUID, List<PlaceTagDto>> tagsByPlaceId = placeSpatialRepository.findTagsByPlaceIds(placeIds);
 
         return filteredRows.stream()
+                .map(row -> toSummaryResponse(
+                        row,
+                        isOpenAt(row.openHoursJson(), nowHanoi),
+                        tagsByPlaceId.getOrDefault(row.id(), Collections.emptyList())
+                ))
+                .toList();
+    }
+
+    @Transactional
+    public List<PlaceSummaryResponse> searchPlaces(
+            String query,
+            Double latitude,
+            Double longitude,
+            double radiusKm,
+            int limit
+    ) {
+        if (query == null || query.isBlank()) {
+            return Collections.emptyList();
+        }
+        String trimmed = query.trim();
+        int safeLimit = Math.max(1, Math.min(limit, 20));
+        double safeLat = latitude != null ? latitude : 21.0285;
+        double safeLng = longitude != null ? longitude : 105.8542;
+        double safeRadiusMeters = Math.max(1000.0, Math.min(radiusKm * 1000.0, 50000.0));
+
+        // 1. If Google Places API Key is configured, query Google directly and cache real places + Google photos into PostGIS
+        if (googlePlacesProvider != null && googlePlacesProvider.isEnabled()) {
+            List<ExternalPlaceCandidate> googleResults = googlePlacesProvider.searchByText(
+                    trimmed, safeLat, safeLng, safeRadiusMeters, safeLimit
+            );
+            for (ExternalPlaceCandidate candidate : googleResults) {
+                placeSpatialRepository.upsertExternalPlace(candidate);
+            }
+        }
+
+        // 2. Query PostGIS for matching places (includes freshly synced Google places + curated & OSM places)
+        List<PlaceRow> rows = placeSpatialRepository.searchActiveByKeyword(trimmed, latitude, longitude, safeLimit);
+        if (rows.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        ZonedDateTime nowHanoi = ZonedDateTime.now(clock).withZoneSameInstant(HANOI_ZONE);
+        List<UUID> placeIds = rows.stream().map(PlaceRow::id).toList();
+        Map<UUID, List<PlaceTagDto>> tagsByPlaceId = placeSpatialRepository.findTagsByPlaceIds(placeIds);
+
+        return rows.stream()
                 .map(row -> toSummaryResponse(
                         row,
                         isOpenAt(row.openHoursJson(), nowHanoi),

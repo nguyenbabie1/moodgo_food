@@ -2,51 +2,71 @@ package com.moodgo.places.provider;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.moodgo.config.PlacesProviderProperties;
+import com.moodgo.media.dto.LoadedMedia;
 import com.moodgo.places.entity.PlaceCategory;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
 
 @Slf4j
 @Component
 @Order(1)
 public class GooglePlacesProvider implements ExternalPlaceProvider {
 
+    public static final Pattern SAFE_PHOTO_NAME_PATTERN = Pattern.compile(
+            "^places/[A-Za-z0-9_-]{4,160}/photos/[A-Za-z0-9_-]{4,320}$"
+    );
+
     private static final String GOOGLE_PLACES_NEARBY_URL = "https://places.googleapis.com/v1/places:searchNearby";
+    private static final String GOOGLE_PLACES_TEXT_SEARCH_URL = "https://places.googleapis.com/v1/places:searchText";
+    private static final String GOOGLE_PLACES_API_BASE = "https://places.googleapis.com/v1/";
     private static final String FIELD_MASK =
             "places.id,places.displayName,places.formattedAddress,places.location,"
-                    + "places.rating,places.userRatingCount,places.primaryType,places.googleMapsUri,places.priceLevel";
+                    + "places.rating,places.userRatingCount,places.primaryType,"
+                    + "places.googleMapsUri,places.priceLevel,places.photos";
     private static final List<String> INCLUDED_TYPES = List.of(
             "restaurant", "cafe", "coffee_shop", "vietnamese_restaurant",
             "bakery", "tea_house", "bar", "tourist_attraction", "park", "museum"
     );
+    private static final Duration TEXT_SEARCH_CACHE_TTL = Duration.ofMinutes(15);
+    private static final Duration PHOTO_CACHE_TTL = Duration.ofHours(24);
+    private static final int MAX_SEARCH_CACHE_ENTRIES = 200;
+    private static final int MAX_PHOTO_CACHE_ENTRIES = 120;
 
     private final PlacesProviderProperties properties;
     private final RestClient restClient;
     private final AtomicReference<LocalDate> quotaDay = new AtomicReference<>(LocalDate.now(ZoneOffset.UTC));
     private final AtomicInteger dailyCalls = new AtomicInteger(0);
+    private final ConcurrentHashMap<String, CacheEntry<List<ExternalPlaceCandidate>>> textSearchCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CacheEntry<LoadedMedia>> photoCache = new ConcurrentHashMap<>();
 
     public GooglePlacesProvider(PlacesProviderProperties properties) {
         this.properties = properties;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(3000);
-        factory.setReadTimeout(4500);
+        factory.setReadTimeout(5000);
         this.restClient = RestClient.builder()
                 .requestFactory(factory)
                 .build();
@@ -102,23 +122,167 @@ public class GooglePlacesProvider implements ExternalPlaceProvider {
                     .retrieve()
                     .body(JsonNode.class);
 
-            if (root == null || !root.path("places").isArray()) {
-                return List.of();
-            }
-
-            List<ExternalPlaceCandidate> out = new ArrayList<>();
-            for (JsonNode node : root.path("places")) {
-                ExternalPlaceCandidate candidate = mapGoogleNode(node);
-                if (candidate != null) {
-                    out.add(candidate);
-                }
-            }
-            log.info("Google Places synced {} places near {},{}", out.size(), latitude, longitude);
+            List<ExternalPlaceCandidate> out = parsePlacesList(root);
+            log.info("Google Places Nearby synced {} places near {},{}", out.size(), latitude, longitude);
             return out;
         } catch (Exception ex) {
             log.warn("Google Places Nearby search failed near {},{}: {}", latitude, longitude, ex.getMessage());
             return List.of();
         }
+    }
+
+    /**
+     * Direct Google Maps-style text search (e.g., "Phở Thìn", "Highlands Coffee Đà Nẵng").
+     * Cached in RAM for 15 minutes per (query, grid) to conserve Free Tier quota.
+     */
+    public List<ExternalPlaceCandidate> searchByText(
+            String query,
+            double latitude,
+            double longitude,
+            double radiusMeters,
+            int maxResults
+    ) {
+        if (query == null || query.isBlank() || !isEnabled()) {
+            return List.of();
+        }
+        String trimmedQuery = query.trim();
+        String cacheKey = trimmedQuery.toLowerCase(Locale.ROOT)
+                + "@" + String.format(Locale.US, "%.2f:%.2f", latitude, longitude);
+
+        Instant now = Instant.now();
+        CacheEntry<List<ExternalPlaceCandidate>> cached = textSearchCache.get(cacheKey);
+        if (cached != null && now.isBefore(cached.expiresAt())) {
+            return cached.value();
+        }
+
+        if (dailyCalls.incrementAndGet() > properties.resolvedGoogleDailyLimit()) {
+            log.warn("Google Places daily quota cap ({}) reached during text search.", properties.resolvedGoogleDailyLimit());
+            return List.of();
+        }
+
+        double clampedRadius = Math.max(1000.0, Math.min(radiusMeters, 50000.0));
+        int clampedMax = Math.max(5, Math.min(maxResults, 15));
+
+        Map<String, Object> body = Map.of(
+                "textQuery", trimmedQuery,
+                "maxResultCount", clampedMax,
+                "languageCode", "vi",
+                "regionCode", "VN",
+                "locationBias", Map.of(
+                        "circle", Map.of(
+                                "center", Map.of("latitude", latitude, "longitude", longitude),
+                                "radius", clampedRadius
+                        )
+                )
+        );
+
+        try {
+            JsonNode root = restClient.post()
+                    .uri(GOOGLE_PLACES_TEXT_SEARCH_URL)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .header("X-Goog-Api-Key", properties.googleApiKey().trim())
+                    .header("X-Goog-FieldMask", FIELD_MASK)
+                    .body(body)
+                    .retrieve()
+                    .body(JsonNode.class);
+
+            List<ExternalPlaceCandidate> out = parsePlacesList(root);
+            if (textSearchCache.size() >= MAX_SEARCH_CACHE_ENTRIES) {
+                textSearchCache.clear();
+            }
+            textSearchCache.put(cacheKey, new CacheEntry<>(out, now.plus(TEXT_SEARCH_CACHE_TTL)));
+            log.info("Google Places Text Search '{}' returned {} places", trimmedQuery, out.size());
+            return out;
+        } catch (Exception ex) {
+            log.warn("Google Places Text Search '{}' failed: {}", trimmedQuery, ex.getMessage());
+            return List.of();
+        }
+    }
+
+    /**
+     * Securely proxies a Google Place photo server-side so GOOGLE_PLACES_API_KEY is never exposed to browsers.
+     * Enforces strict regex validation against SSRF and caches image bytes in RAM for 24h.
+     */
+    public LoadedMedia fetchPlacePhoto(String photoName, int maxWidthPx) {
+        if (!isValidPhotoName(photoName)) {
+            throw new IllegalArgumentException("Tham số ảnh Google không hợp lệ");
+        }
+        if (!properties.hasGoogleApiKey()) {
+            throw new IllegalStateException("Chưa cấu hình GOOGLE_PLACES_API_KEY");
+        }
+
+        int safeWidth = Math.max(200, Math.min(maxWidthPx, 1200));
+        String cacheKey = photoName + ":" + safeWidth;
+        Instant now = Instant.now();
+        CacheEntry<LoadedMedia> cached = photoCache.get(cacheKey);
+        if (cached != null && now.isBefore(cached.expiresAt())) {
+            return cached.value();
+        }
+
+        String mediaMetaUrl = GOOGLE_PLACES_API_BASE + photoName
+                + "/media?maxWidthPx=" + safeWidth + "&skipHttpRedirect=true";
+
+        JsonNode meta = restClient.get()
+                .uri(mediaMetaUrl)
+                .header("X-Goog-Api-Key", properties.googleApiKey().trim())
+                .retrieve()
+                .body(JsonNode.class);
+
+        String photoUri = meta != null ? meta.path("photoUri").asText("").trim() : "";
+        if (!isAllowedGooglePhotoUri(photoUri)) {
+            throw new IllegalStateException("Không lấy được đường dẫn ảnh hợp lệ từ Google Places");
+        }
+
+        ResponseEntity<byte[]> imageResp = restClient.get()
+                .uri(URI.create(photoUri))
+                .retrieve()
+                .toEntity(byte[].class);
+
+        byte[] bytes = imageResp.getBody();
+        if (bytes == null || bytes.length == 0) {
+            throw new IllegalStateException("Ảnh trả về từ Google Places rỗng");
+        }
+        MediaType ct = imageResp.getHeaders().getContentType();
+        String contentType = ct != null ? ct.toString() : MediaType.IMAGE_JPEG_VALUE;
+
+        LoadedMedia loaded = new LoadedMedia(bytes, contentType);
+        if (photoCache.size() >= MAX_PHOTO_CACHE_ENTRIES) {
+            photoCache.clear();
+        }
+        photoCache.put(cacheKey, new CacheEntry<>(loaded, now.plus(PHOTO_CACHE_TTL)));
+        return loaded;
+    }
+
+    public static boolean isValidPhotoName(String photoName) {
+        return photoName != null && SAFE_PHOTO_NAME_PATTERN.matcher(photoName.trim()).matches();
+    }
+
+    public static boolean isAllowedGooglePhotoUri(String uriStr) {
+        if (uriStr == null || uriStr.isBlank()) {
+            return false;
+        }
+        try {
+            URI uri = URI.create(uriStr);
+            String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : "";
+            return "https".equalsIgnoreCase(uri.getScheme())
+                    && (host.endsWith(".googleusercontent.com") || host.endsWith(".googleapis.com"));
+        } catch (Exception ex) {
+            return false;
+        }
+    }
+
+    private List<ExternalPlaceCandidate> parsePlacesList(JsonNode root) {
+        if (root == null || !root.path("places").isArray()) {
+            return List.of();
+        }
+        List<ExternalPlaceCandidate> out = new ArrayList<>();
+        for (JsonNode node : root.path("places")) {
+            ExternalPlaceCandidate candidate = mapGoogleNode(node);
+            if (candidate != null) {
+                out.add(candidate);
+            }
+        }
+        return out;
     }
 
     private ExternalPlaceCandidate mapGoogleNode(JsonNode node) {
@@ -148,6 +312,11 @@ public class GooglePlacesProvider implements ExternalPlaceProvider {
             mapsUrl = buildFallbackGoogleMapsUrl(name, lat, lng);
         }
 
+        String coverImage = extractGooglePhotoProxyPath(node);
+        if (coverImage == null) {
+            coverImage = LivePlaceImageResolver.resolveFallbackImage(name, category);
+        }
+
         return new ExternalPlaceCandidate(
                 providerCode(),
                 placeId,
@@ -163,10 +332,21 @@ public class GooglePlacesProvider implements ExternalPlaceProvider {
                 category == PlaceCategory.SCENIC ? 20000 : 0,
                 5000,
                 mapsUrl,
-                LivePlaceImageResolver.resolveFallbackImage(name, category),
+                coverImage,
                 rating,
                 reviewCount
         );
+    }
+
+    private String extractGooglePhotoProxyPath(JsonNode node) {
+        JsonNode photos = node.path("photos");
+        if (photos.isArray() && !photos.isEmpty()) {
+            String photoName = photos.get(0).path("name").asText("").trim();
+            if (isValidPhotoName(photoName)) {
+                return "/api/places/google-photo?name=" + photoName;
+            }
+        }
+        return null;
     }
 
     private PlaceCategory classifyGoogleType(String type) {
@@ -227,5 +407,8 @@ public class GooglePlacesProvider implements ExternalPlaceProvider {
 
     private String truncate(String s, int max) {
         return s.length() <= max ? s : s.substring(0, max);
+    }
+
+    private record CacheEntry<T>(T value, Instant expiresAt) {
     }
 }

@@ -2,10 +2,12 @@ package com.moodgo.places.controller;
 
 import com.moodgo.auth.security.UserPrincipal;
 import com.moodgo.common.ApiResponse;
+import com.moodgo.media.dto.LoadedMedia;
 import com.moodgo.places.dto.ContextTagResponse;
 import com.moodgo.places.dto.PlaceSummaryResponse;
 import com.moodgo.places.dto.PlaceUpsertRequest;
 import com.moodgo.places.entity.PlaceCategory;
+import com.moodgo.places.provider.GooglePlacesProvider;
 import com.moodgo.places.service.PlaceService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -16,7 +18,9 @@ import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -33,15 +37,55 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 @Validated
 @RestController
 @RequestMapping("/api")
 @RequiredArgsConstructor
-@Tag(name = "Places & Context Tags", description = "PostGIS nearby places search, place details, context tags, and Admin CRUD (F02)")
+@Tag(name = "Places & Context Tags", description = "PostGIS nearby places search, Google Maps text search & photo proxy, place details, and Admin CRUD")
 public class PlaceController {
 
     private final PlaceService placeService;
+    private final GooglePlacesProvider googlePlacesProvider;
+
+    @GetMapping("/places/search")
+    @Operation(summary = "Search places by keyword across Vietnam (Google Places Text Search + PostGIS cache)")
+    public ResponseEntity<ApiResponse<List<PlaceSummaryResponse>>> searchPlaces(
+            @RequestParam String q,
+            @RequestParam(required = false)
+            @DecimalMin(value = "-90.0", message = "Vĩ độ phải nằm trong khoảng -90 đến 90")
+            @DecimalMax(value = "90.0", message = "Vĩ độ phải nằm trong khoảng -90 đến 90")
+            Double lat,
+            @RequestParam(required = false)
+            @DecimalMin(value = "-180.0", message = "Kinh độ phải nằm trong khoảng -180 đến 180")
+            @DecimalMax(value = "180.0", message = "Kinh độ phải nằm trong khoảng -180 đến 180")
+            Double lng,
+            @RequestParam(defaultValue = "15.0")
+            @DecimalMin(value = "1.0", message = "Bán kính tối thiểu là 1 km")
+            @DecimalMax(value = "50.0", message = "Bán kính tối đa là 50 km")
+            double radiusKm,
+            @RequestParam(defaultValue = "12")
+            @Min(value = 1, message = "Giới hạn tối thiểu là 1")
+            @Max(value = 20, message = "Giới hạn tối đa là 20")
+            int limit
+    ) {
+        List<PlaceSummaryResponse> results = placeService.searchPlaces(q, lat, lng, radiusKm, limit);
+        return ResponseEntity.ok(ApiResponse.ok("Tìm kiếm địa điểm thành công", results));
+    }
+
+    @GetMapping("/places/google-photo")
+    @Operation(summary = "Secure server-side proxy for Google Place photos (hides API key & caches 7 days)")
+    public ResponseEntity<byte[]> getGooglePhoto(
+            @RequestParam String name,
+            @RequestParam(defaultValue = "800") int maxWidth
+    ) {
+        LoadedMedia media = googlePlacesProvider.fetchPlacePhoto(name, maxWidth);
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.maxAge(7, TimeUnit.DAYS).cachePublic())
+                .contentType(MediaType.parseMediaType(media.contentType()))
+                .body(media.bytes());
+    }
 
     @GetMapping("/places/nearby")
     @Operation(summary = "Find nearby active places within a radius using PostGIS")
