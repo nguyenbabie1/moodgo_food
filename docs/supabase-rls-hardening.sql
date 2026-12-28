@@ -2,7 +2,7 @@
 -- MoodGo — Supabase PostgREST Hardening (Row Level Security)
 -- =============================================================================
 -- Chạy 1 lần trong Supabase Dashboard -> SQL Editor SAU KHI Spring Boot + Flyway
--- đã khởi chạy thành công và tạo xong 13 bảng + bảng flyway_schema_history.
+-- đã khởi chạy thành công và tạo xong 14 bảng + bảng flyway_schema_history.
 --
 -- Mục đích:
 --   Toàn bộ API MoodGo đi qua Spring Boot Backend (xác thực JWT riêng).
@@ -24,6 +24,7 @@ ALTER TABLE IF EXISTS public.day_plans             ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.day_plan_items        ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.vote_rooms            ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.vote_room_candidates  ENABLE ROW LEVEL SECURITY;
+ALTER TABLE IF EXISTS public.user_access_logs      ENABLE ROW LEVEL SECURITY;
 ALTER TABLE IF EXISTS public.flyway_schema_history ENABLE ROW LEVEL SECURITY;
 
 -- Thu hồi quyền trực tiếp của anon & authenticated trên schema public
