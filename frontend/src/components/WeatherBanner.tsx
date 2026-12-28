@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, m } from 'framer-motion';
 import {
@@ -24,6 +24,7 @@ import {
 } from '../context/WeatherThemeContext';
 import { getCurrentTimeSlot } from '../data/samplePlaces';
 import { GeolocationState } from '../hooks/useGeolocation';
+import { LocationPickerModal } from './LocationPickerModal';
 import { SPRING_SNAPPY } from './PageTransition';
 
 interface WeatherBannerProps {
@@ -328,10 +329,14 @@ export function WeatherBanner({ geo }: WeatherBannerProps) {
       ? liveWeather.suggestionHint
       : meta.suggestion;
 
+  const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
+
   const locationLabel =
     geo.source === 'gps'
-      ? `GPS thực tế (${geo.coords.lat.toFixed(3)}, ${geo.coords.lng.toFixed(3)})`
-      : 'Hoàn Kiếm, Hà Nội (Mặc định)';
+      ? `${geo.locationLabel} (GPS)`
+      : geo.source === 'manual'
+        ? geo.locationLabel
+        : `${geo.locationLabel}`;
 
   return (
     <section
@@ -420,6 +425,16 @@ export function WeatherBanner({ geo }: WeatherBannerProps) {
                     <Crosshair className="h-3 w-3" strokeWidth={1.6} aria-hidden="true" />
                     {geo.source === 'fallback' ? 'Thử lại GPS' : 'Định vị lại'}
                   </m.button>
+                  <m.button
+                    type="button"
+                    whileTap={{ scale: 0.96 }}
+                    onClick={() => setIsLocationModalOpen(true)}
+                    className="btn-glass-light inline-flex min-h-[26px] items-center gap-1 rounded-full px-2.5 text-[11px] font-medium text-brand-strong hover:text-ink-primary"
+                    aria-label="Đổi khu vực toàn Việt Nam"
+                  >
+                    <MapPin className="h-3 w-3" strokeWidth={1.6} aria-hidden="true" />
+                    Đổi khu vực
+                  </m.button>
                 </>
               )}
             </div>
@@ -446,6 +461,14 @@ export function WeatherBanner({ geo }: WeatherBannerProps) {
       <p className="relative z-10 mt-3 text-[13px] leading-relaxed text-ink-secondary">
         {displaySuggestion}
       </p>
+
+      <LocationPickerModal
+        open={isLocationModalOpen}
+        currentLabel={geo.locationLabel}
+        onClose={() => setIsLocationModalOpen(false)}
+        onSelectLocation={geo.setManualLocation}
+        onUseCurrentGps={geo.relocate}
+      />
     </section>
   );
 }

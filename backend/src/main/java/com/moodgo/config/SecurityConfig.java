@@ -74,6 +74,7 @@ public class SecurityConfig {
                         ).permitAll()
                         .requestMatchers(HttpMethod.GET,
                                 "/api/weather/**",
+                                "/api/geo/**",
                                 "/api/places/**",
                                 "/api/context-tags",
                                 "/api/media/**",
