@@ -11,6 +11,9 @@ class GooglePlacesProviderTest {
         assertThat(GooglePlacesProvider.isValidPhotoName(
                 "places/ChIJN1t_tDeuEmsRUsoyG83frY4/photos/AUc7tX12345_abc-DEF"
         )).isTrue();
+        assertThat(GooglePlacesProvider.isValidPhotoName(
+                "places/ChIJN1t_tDeuEmsRUsoyG83frY4/photos/" + "AelY_Ct901234567890".repeat(30)
+        )).isTrue();
 
         assertThat(GooglePlacesProvider.isValidPhotoName("../secret")).isFalse();
         assertThat(GooglePlacesProvider.isValidPhotoName("https://evil.com/x")).isFalse();

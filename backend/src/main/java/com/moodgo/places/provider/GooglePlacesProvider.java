@@ -36,7 +36,7 @@ import java.util.regex.Pattern;
 public class GooglePlacesProvider implements ExternalPlaceProvider {
 
     public static final Pattern SAFE_PHOTO_NAME_PATTERN = Pattern.compile(
-            "^places/[A-Za-z0-9_-]{4,160}/photos/[A-Za-z0-9_-]{4,320}$"
+            "^places/[A-Za-z0-9_-]{4,200}/photos/[A-Za-z0-9_-]{4,1200}$"
     );
     public static final Pattern SAFE_PLACE_ID_PATTERN = Pattern.compile("^[A-Za-z0-9_-]{8,160}$");
 

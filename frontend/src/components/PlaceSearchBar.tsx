@@ -163,25 +163,31 @@ export function PlaceSearchBar({
             )}
 
             {results.length > 0 && (
-              <div className="grid max-h-[340px] grid-cols-1 gap-2.5 overflow-y-auto pr-1 sm:grid-cols-2">
+              <div
+                className={`grid max-h-[340px] gap-2.5 overflow-y-auto overflow-x-hidden pr-1 ${
+                  compact ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'
+                }`}
+              >
                 {results.map((place) => {
                   const safeMapsUrl = sanitizeExternalUrl(place.googleMapsUrl);
                   return (
                     <div
                       key={place.id}
-                      className="group flex gap-3 rounded-2xl border border-white/10 bg-white/5 p-2.5 transition hover:border-amber-300/40 hover:bg-white/10"
+                      className="group flex min-w-0 gap-3 overflow-hidden rounded-2xl border border-white/10 bg-white/5 p-2.5 transition hover:border-amber-300/40 hover:bg-white/10"
                     >
                       <img
                         src={place.imageUrl}
                         alt={place.name}
                         loading="lazy"
                         decoding="async"
-                        className="h-20 w-20 shrink-0 rounded-xl object-cover bg-slate-800"
+                        className={`shrink-0 rounded-xl bg-slate-800 object-cover ${
+                          compact ? 'h-16 w-16' : 'h-20 w-20'
+                        }`}
                       />
                       <div className="flex min-w-0 flex-1 flex-col justify-between">
-                        <div>
+                        <div className="min-w-0">
                           <div className="flex items-start justify-between gap-2">
-                            <h3 className="truncate text-sm font-semibold text-white">
+                            <h3 className="line-clamp-1 text-sm font-semibold text-white">
                               {place.name}
                             </h3>
                             <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-amber-300">
@@ -200,19 +206,19 @@ export function PlaceSearchBar({
                           )}
                         </div>
 
-                        <div className="mt-2 flex items-center gap-2">
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
                           {onSelectPlace ? (
                             <button
                               type="button"
                               onClick={() => onSelectPlace(place)}
-                              className="rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-white/20"
+                              className="whitespace-nowrap rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-white/20"
                             >
-                              Xem trên bản đồ
+                              Xem bản đồ
                             </button>
                           ) : (
                             <Link
                               to={`/places/${place.id}`}
-                              className="rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-white/20"
+                              className="whitespace-nowrap rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-white/20"
                             >
                               Chi tiết
                             </Link>
@@ -223,10 +229,10 @@ export function PlaceSearchBar({
                               href={safeMapsUrl}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 rounded-lg border border-amber-300/35 bg-amber-400/15 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-400/25"
+                              className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-amber-300/35 bg-amber-400/15 px-2.5 py-1 text-[11px] font-medium text-amber-200 transition hover:bg-amber-400/25"
                             >
                               <span>Google Maps</span>
-                              <ExternalLink className="h-3 w-3" />
+                              <ExternalLink className="h-3 w-3 shrink-0" />
                             </a>
                           )}
                         </div>

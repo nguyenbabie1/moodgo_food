@@ -9,7 +9,7 @@ export interface UploadedMedia {
 }
 
 const SAFE_MEDIA_KEY_PATTERN = /^[a-zA-Z0-9._/-]+$/;
-const SAFE_GOOGLE_PHOTO_PATH_PATTERN = /^\/api\/places\/google-photo\?name=places\/[A-Za-z0-9_-]{4,160}\/photos\/[A-Za-z0-9_-]{4,320}(&maxWidth=\d{2,4})?$/;
+const SAFE_GOOGLE_PHOTO_PATH_PATTERN = /^\/api\/places\/google-photo\?name=places\/[A-Za-z0-9_-]{4,200}\/photos\/[A-Za-z0-9_-]{4,1200}(&maxWidth=\d{2,4})?$/;
 
 function resolveApiRoot(): string {
   const rawBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();

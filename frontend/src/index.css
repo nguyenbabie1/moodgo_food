@@ -742,3 +742,35 @@ input[type='range'].moodgo-slider::-moz-range-thumb {
     animation: none !important;
   }
 }
+
+/* ==========================================================================
+   Unified Theme-Matched Dark-Glass Scrollbars (Vertical & Horizontal)
+   ========================================================================== */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--brand-primary-strong) 34%, rgba(255, 255, 255, 0.22));
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  transition: background-color 200ms ease;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--brand-primary-strong) 58%, rgba(255, 255, 255, 0.36));
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
