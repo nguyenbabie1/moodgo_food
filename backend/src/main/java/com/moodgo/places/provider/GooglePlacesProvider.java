@@ -62,6 +62,7 @@ public class GooglePlacesProvider implements ExternalPlaceProvider {
     private final RestClient restClient;
     private final AtomicReference<LocalDate> quotaDay = new AtomicReference<>(LocalDate.now(ZoneOffset.UTC));
     private final AtomicInteger dailyCalls = new AtomicInteger(0);
+    private final AtomicReference<Instant> forbiddenBackoffUntil = new AtomicReference<>(Instant.EPOCH);
     private final ConcurrentHashMap<String, CacheEntry<List<ExternalPlaceCandidate>>> textSearchCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, CacheEntry<LoadedMedia>> photoCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, CacheEntry<List<GoogleReviewDto>>> reviewsCache = new ConcurrentHashMap<>();
@@ -86,8 +87,21 @@ public class GooglePlacesProvider implements ExternalPlaceProvider {
         if (!properties.hasGoogleApiKey()) {
             return false;
         }
+        if (Instant.now().isBefore(forbiddenBackoffUntil.get())) {
+            return false;
+        }
         resetQuotaIfNewDay();
         return dailyCalls.get() < properties.resolvedGoogleDailyLimit();
+    }
+
+    private void handleProviderException(String operation, Exception ex) {
+        String msg = ex.getMessage() != null ? ex.getMessage() : "";
+        if (msg.contains("403") || msg.contains("PERMISSION_DENIED")) {
+            forbiddenBackoffUntil.set(Instant.now().plus(Duration.ofHours(1)));
+            log.warn("Google Places {} returned 403 PERMISSION_DENIED (backing off 1h to use 0 VND OSM): {}", operation, msg);
+        } else {
+            log.warn("Google Places {} failed: {}", operation, msg);
+        }
     }
 
     @Override
@@ -130,7 +144,7 @@ public class GooglePlacesProvider implements ExternalPlaceProvider {
             log.info("Google Places Nearby synced {} places near {},{}", out.size(), latitude, longitude);
             return out;
         } catch (Exception ex) {
-            log.warn("Google Places Nearby search failed near {},{}: {}", latitude, longitude, ex.getMessage());
+            handleProviderException("Nearby search", ex);
             return List.of();
         }
     }
@@ -198,7 +212,7 @@ public class GooglePlacesProvider implements ExternalPlaceProvider {
             log.info("Google Places Text Search '{}' returned {} places", trimmedQuery, out.size());
             return out;
         } catch (Exception ex) {
-            log.warn("Google Places Text Search '{}' failed: {}", trimmedQuery, ex.getMessage());
+            handleProviderException("Text Search '" + trimmedQuery + "'", ex);
             return List.of();
         }
     }
@@ -320,7 +334,7 @@ public class GooglePlacesProvider implements ExternalPlaceProvider {
             reviewsCache.put(cleanId, new CacheEntry<>(out, now.plus(REVIEWS_CACHE_TTL)));
             return out;
         } catch (Exception ex) {
-            log.warn("Google Places fetchPlaceReviews failed for {}: {}", cleanId, ex.getMessage());
+            handleProviderException("fetchPlaceReviews " + cleanId, ex);
             return List.of();
         }
     }

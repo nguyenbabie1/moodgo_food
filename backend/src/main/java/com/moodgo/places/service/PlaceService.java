@@ -13,6 +13,7 @@ import com.moodgo.places.entity.PlaceStatus;
 import com.moodgo.places.provider.ExternalPlaceCandidate;
 import com.moodgo.places.provider.GooglePlacesProvider;
 import com.moodgo.places.provider.LivePlaceDiscoveryService;
+import com.moodgo.places.provider.OsmOverpassProvider;
 import com.moodgo.places.repository.ContextTagRepository;
 import com.moodgo.places.repository.PlaceRepository;
 import com.moodgo.places.repository.PlaceRow;
@@ -60,6 +61,7 @@ public class PlaceService {
     private final PlaceRepository placeRepository;
     private final LivePlaceDiscoveryService livePlaceDiscoveryService;
     private final GooglePlacesProvider googlePlacesProvider;
+    private final OsmOverpassProvider osmOverpassProvider;
     private final Clock clock;
 
     @Autowired
@@ -68,9 +70,10 @@ public class PlaceService {
             ContextTagRepository contextTagRepository,
             PlaceRepository placeRepository,
             LivePlaceDiscoveryService livePlaceDiscoveryService,
-            GooglePlacesProvider googlePlacesProvider
+            GooglePlacesProvider googlePlacesProvider,
+            OsmOverpassProvider osmOverpassProvider
     ) {
-        this(placeSpatialRepository, contextTagRepository, placeRepository, livePlaceDiscoveryService, googlePlacesProvider, Clock.system(HANOI_ZONE));
+        this(placeSpatialRepository, contextTagRepository, placeRepository, livePlaceDiscoveryService, googlePlacesProvider, osmOverpassProvider, Clock.system(HANOI_ZONE));
     }
 
     public PlaceService(
@@ -78,7 +81,7 @@ public class PlaceService {
             ContextTagRepository contextTagRepository,
             Clock clock
     ) {
-        this(placeSpatialRepository, contextTagRepository, null, null, null, clock);
+        this(placeSpatialRepository, contextTagRepository, null, null, null, null, clock);
     }
 
     public PlaceService(
@@ -87,6 +90,7 @@ public class PlaceService {
             PlaceRepository placeRepository,
             LivePlaceDiscoveryService livePlaceDiscoveryService,
             GooglePlacesProvider googlePlacesProvider,
+            OsmOverpassProvider osmOverpassProvider,
             Clock clock
     ) {
         this.placeSpatialRepository = placeSpatialRepository;
@@ -94,6 +98,7 @@ public class PlaceService {
         this.placeRepository = placeRepository;
         this.livePlaceDiscoveryService = livePlaceDiscoveryService;
         this.googlePlacesProvider = googlePlacesProvider;
+        this.osmOverpassProvider = osmOverpassProvider;
         this.clock = clock;
     }
 
@@ -164,12 +169,22 @@ public class PlaceService {
         double safeLng = longitude != null ? longitude : 105.8542;
         double safeRadiusMeters = Math.max(1000.0, Math.min(radiusKm * 1000.0, 50000.0));
 
-        // 1. If Google Places API Key is configured, query Google directly and cache real places + Google photos into PostGIS
+        // 1. Try Google Places if configured & enabled; fallback to 0 VND OSM Nominatim live search across Vietnam
+        boolean syncedExternal = false;
         if (googlePlacesProvider != null && googlePlacesProvider.isEnabled()) {
             List<ExternalPlaceCandidate> googleResults = googlePlacesProvider.searchByText(
                     trimmed, safeLat, safeLng, safeRadiusMeters, safeLimit
             );
             for (ExternalPlaceCandidate candidate : googleResults) {
+                placeSpatialRepository.upsertExternalPlace(candidate);
+                syncedExternal = true;
+            }
+        }
+        if (!syncedExternal && osmOverpassProvider != null && osmOverpassProvider.isEnabled()) {
+            List<ExternalPlaceCandidate> osmResults = osmOverpassProvider.searchByText(
+                    trimmed, safeLat, safeLng, safeLimit
+            );
+            for (ExternalPlaceCandidate candidate : osmResults) {
                 placeSpatialRepository.upsertExternalPlace(candidate);
             }
         }

@@ -109,6 +109,16 @@ public class PlaceReviewService {
         review.setIsVerifiedVisit(validatedImageKey != null);
 
         PlaceReview saved = reviewRepository.saveAndFlush(review);
+
+        // Promote user-uploaded real photo to place cover if place currently only has a generic Unsplash fallback
+        if (validatedImageKey != null && validatedImageKey.startsWith("/api/media/")) {
+            String currentCover = place.getCoverImageKey();
+            if (currentCover == null || currentCover.isBlank() || currentCover.contains("images.unsplash.com")) {
+                place.setCoverImageKey(validatedImageKey);
+                placeRepository.save(place);
+            }
+        }
+
         refreshPlaceRatingStats(place);
 
         return toItemResponse(saved, user, userId, false);
