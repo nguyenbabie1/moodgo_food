@@ -34,7 +34,7 @@ class LivePlaceDiscoveryServiceTest {
 
     @Test
     void ensurePlacesShouldAlwaysSyncGooglePlacesFirstEvenWhenSeedPlacesExist() {
-        PlacesProviderProperties props = new PlacesProviderProperties("test-key", 100, true, 10, 168);
+        PlacesProviderProperties props = new PlacesProviderProperties("test-key", 100, "", 100, true, 10, 168);
         LivePlaceDiscoveryService service = new LivePlaceDiscoveryService(
                 List.of(googleProvider, osmProvider),
                 placeSpatialRepository,
@@ -66,7 +66,7 @@ class LivePlaceDiscoveryServiceTest {
 
     @Test
     void ensurePlacesShouldFallbackToOsmWhenGoogleDisabledAndUpsertPlaces() {
-        PlacesProviderProperties props = new PlacesProviderProperties("", 100, true, 10, 168);
+        PlacesProviderProperties props = new PlacesProviderProperties("", 100, "", 100, true, 10, 168);
         LivePlaceDiscoveryService service = new LivePlaceDiscoveryService(
                 List.of(googleProvider, osmProvider),
                 placeSpatialRepository,
@@ -104,5 +104,10 @@ class LivePlaceDiscoveryServiceTest {
         assertThat(LivePlaceDiscoveryService.isValidCoordinates(10.7769, 106.7009)).isTrue();
         assertThat(LivePlaceDiscoveryService.isValidCoordinates(95.0, 106.7009)).isFalse();
         assertThat(LivePlaceDiscoveryService.isValidCoordinates(Double.NaN, 106.7009)).isFalse();
+
+        assertThat(SerperMapsProvider.upgradeGoogleThumbnailUrl(
+                "https://lh5.googleusercontent.com/p/AF1QipN123=w80-h92-k-no"
+        )).isEqualTo("https://lh5.googleusercontent.com/p/AF1QipN123=w800-h600-k-no");
+        assertThat(SerperMapsProvider.upgradeGoogleThumbnailUrl("javascript:alert(1)")).isNull();
     }
 }

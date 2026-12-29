@@ -60,6 +60,8 @@ app:
     provider:
       google-api-key: ${GOOGLE_PLACES_API_KEY:}
       google-daily-limit: ${GOOGLE_PLACES_DAILY_LIMIT:100}
+      serper-api-key: ${SERPER_API_KEY:}
+      serper-daily-limit: ${SERPER_DAILY_LIMIT:100}
       osm-enabled: ${OSM_OVERPASS_ENABLED:true}
       sync-threshold: ${LIVE_PLACE_SYNC_THRESHOLD:10}
       sync-ttl-hours: ${LIVE_PLACE_SYNC_TTL_HOURS:168}

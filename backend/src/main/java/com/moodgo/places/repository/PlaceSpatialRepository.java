@@ -84,7 +84,7 @@ public class PlaceSpatialRepository {
         }
 
         sql.append("""
-                 ORDER BY CASE WHEN p.external_source = 'GOOGLE_PLACES' THEN 0 ELSE 1 END,
+                 ORDER BY CASE WHEN p.external_source IN ('SERPER_MAPS', 'GOOGLE_PLACES') THEN 0 ELSE 1 END,
                           ST_Distance(p.location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography) ASC,
                           p.avg_rating DESC
                  LIMIT :limit
@@ -493,10 +493,12 @@ public class PlaceSpatialRepository {
                 (rs, rowNum) -> rs.getObject("id", UUID.class)
         );
         if (!existingIds.isEmpty()) {
-            // Upgrade existing place with real Google photo & Google Maps link if available
-            if ("GOOGLE_PLACES".equals(candidate.externalSource())
-                    && candidate.coverImageKey() != null
-                    && candidate.coverImageKey().startsWith("/api/places/google-photo")) {
+            // Upgrade existing place with real Google Maps photo & link if available
+            boolean isRealGooglePhoto = candidate.coverImageKey() != null
+                    && (candidate.coverImageKey().startsWith("/api/places/google-photo")
+                    || candidate.coverImageKey().contains("googleusercontent.com"));
+            if (("GOOGLE_PLACES".equals(candidate.externalSource()) || "SERPER_MAPS".equals(candidate.externalSource()))
+                    && isRealGooglePhoto) {
                 String upgradeSql = """
                         UPDATE places
                         SET cover_image_key = :coverImageKey,
@@ -545,7 +547,8 @@ public class PlaceSpatialRepository {
                     province = COALESCE(EXCLUDED.province, places.province),
                     google_maps_url = COALESCE(EXCLUDED.google_maps_url, places.google_maps_url),
                     cover_image_key = CASE
-                        WHEN EXCLUDED.cover_image_key LIKE '/api/places/google-photo%' THEN EXCLUDED.cover_image_key
+                        WHEN EXCLUDED.cover_image_key LIKE '/api/places/google-photo%'
+                          OR EXCLUDED.cover_image_key LIKE '%googleusercontent.com%' THEN EXCLUDED.cover_image_key
                         ELSE COALESCE(places.cover_image_key, EXCLUDED.cover_image_key)
                     END,
                     avg_rating = EXCLUDED.avg_rating,

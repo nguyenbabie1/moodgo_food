@@ -14,6 +14,7 @@ import com.moodgo.places.provider.ExternalPlaceCandidate;
 import com.moodgo.places.provider.GooglePlacesProvider;
 import com.moodgo.places.provider.LivePlaceDiscoveryService;
 import com.moodgo.places.provider.OsmOverpassProvider;
+import com.moodgo.places.provider.SerperMapsProvider;
 import com.moodgo.places.repository.ContextTagRepository;
 import com.moodgo.places.repository.PlaceRepository;
 import com.moodgo.places.repository.PlaceRow;
@@ -60,6 +61,7 @@ public class PlaceService {
     private final ContextTagRepository contextTagRepository;
     private final PlaceRepository placeRepository;
     private final LivePlaceDiscoveryService livePlaceDiscoveryService;
+    private final SerperMapsProvider serperMapsProvider;
     private final GooglePlacesProvider googlePlacesProvider;
     private final OsmOverpassProvider osmOverpassProvider;
     private final Clock clock;
@@ -70,10 +72,11 @@ public class PlaceService {
             ContextTagRepository contextTagRepository,
             PlaceRepository placeRepository,
             LivePlaceDiscoveryService livePlaceDiscoveryService,
+            SerperMapsProvider serperMapsProvider,
             GooglePlacesProvider googlePlacesProvider,
             OsmOverpassProvider osmOverpassProvider
     ) {
-        this(placeSpatialRepository, contextTagRepository, placeRepository, livePlaceDiscoveryService, googlePlacesProvider, osmOverpassProvider, Clock.system(HANOI_ZONE));
+        this(placeSpatialRepository, contextTagRepository, placeRepository, livePlaceDiscoveryService, serperMapsProvider, googlePlacesProvider, osmOverpassProvider, Clock.system(HANOI_ZONE));
     }
 
     public PlaceService(
@@ -81,7 +84,7 @@ public class PlaceService {
             ContextTagRepository contextTagRepository,
             Clock clock
     ) {
-        this(placeSpatialRepository, contextTagRepository, null, null, null, null, clock);
+        this(placeSpatialRepository, contextTagRepository, null, null, null, null, null, clock);
     }
 
     public PlaceService(
@@ -89,6 +92,7 @@ public class PlaceService {
             ContextTagRepository contextTagRepository,
             PlaceRepository placeRepository,
             LivePlaceDiscoveryService livePlaceDiscoveryService,
+            SerperMapsProvider serperMapsProvider,
             GooglePlacesProvider googlePlacesProvider,
             OsmOverpassProvider osmOverpassProvider,
             Clock clock
@@ -97,6 +101,7 @@ public class PlaceService {
         this.contextTagRepository = contextTagRepository;
         this.placeRepository = placeRepository;
         this.livePlaceDiscoveryService = livePlaceDiscoveryService;
+        this.serperMapsProvider = serperMapsProvider;
         this.googlePlacesProvider = googlePlacesProvider;
         this.osmOverpassProvider = osmOverpassProvider;
         this.clock = clock;
@@ -169,9 +174,18 @@ public class PlaceService {
         double safeLng = longitude != null ? longitude : 105.8542;
         double safeRadiusMeters = Math.max(1000.0, Math.min(radiusKm * 1000.0, 50000.0));
 
-        // 1. Try Google Places if configured & enabled; fallback to 0 VND OSM Nominatim live search across Vietnam
+        // 1. Try Serper Google Maps (0 VND no-card) -> Google Places -> 0 VND OSM Nominatim
         boolean syncedExternal = false;
-        if (googlePlacesProvider != null && googlePlacesProvider.isEnabled()) {
+        if (serperMapsProvider != null && serperMapsProvider.isEnabled()) {
+            List<ExternalPlaceCandidate> serperResults = serperMapsProvider.searchByText(
+                    trimmed, safeLat, safeLng, safeLimit
+            );
+            for (ExternalPlaceCandidate candidate : serperResults) {
+                placeSpatialRepository.upsertExternalPlace(candidate);
+                syncedExternal = true;
+            }
+        }
+        if (!syncedExternal && googlePlacesProvider != null && googlePlacesProvider.isEnabled()) {
             List<ExternalPlaceCandidate> googleResults = googlePlacesProvider.searchByText(
                     trimmed, safeLat, safeLng, safeRadiusMeters, safeLimit
             );

@@ -18,6 +18,7 @@ public class LivePlaceDiscoveryService {
     private static final double GRID_STEP = 0.03; // ~3.3 km cell
     private static final int MAX_SYNC_RESULTS = 20;
     private static final int MAX_LOCAL_CELLS = 1000;
+    private static final String SERPER_PROVIDER_CODE = SerperMapsProvider.PROVIDER_CODE;
     private static final String GOOGLE_PROVIDER_CODE = "GOOGLE_PLACES";
 
     private final List<ExternalPlaceProvider> providers;
@@ -66,23 +67,27 @@ public class LivePlaceDiscoveryService {
                 double checkRadiusMeters = Math.max(2000.0, Math.min(radiusKm * 1000.0, 15000.0));
                 int ttlHours = properties.resolvedSyncTtlHours();
 
-                // 1. Prioritize Google Places whenever API key is active & cell hasn't been synced by Google yet
-                ExternalPlaceProvider googleProvider = findEnabledProvider(GOOGLE_PROVIDER_CODE);
-                if (googleProvider != null) {
-                    if (placeSpatialRepository.isSyncCellFreshByProvider(gridKey, GOOGLE_PROVIDER_CODE, ttlHours)) {
+                // 1. Prioritize live Google Maps providers (Serper Maps or Google Places) whenever active
+                ExternalPlaceProvider liveMapsProvider = findEnabledProvider(SERPER_PROVIDER_CODE);
+                if (liveMapsProvider == null) {
+                    liveMapsProvider = findEnabledProvider(GOOGLE_PROVIDER_CODE);
+                }
+                if (liveMapsProvider != null) {
+                    String activeCode = liveMapsProvider.providerCode();
+                    if (placeSpatialRepository.isSyncCellFreshByProvider(gridKey, activeCode, ttlHours)) {
                         rememberSyncedCell(gridKey, Duration.ofHours(Math.min(ttlHours, 24)));
                         return;
                     }
 
-                    List<ExternalPlaceCandidate> googleCandidates = googleProvider.searchNearby(
+                    List<ExternalPlaceCandidate> liveCandidates = liveMapsProvider.searchNearby(
                             latitude, longitude, checkRadiusMeters, MAX_SYNC_RESULTS
                     );
-                    if (!googleCandidates.isEmpty()) {
-                        int saved = upsertCandidates(googleCandidates);
-                        placeSpatialRepository.markSyncCell(gridKey, GOOGLE_PROVIDER_CODE, saved);
+                    if (!liveCandidates.isEmpty()) {
+                        int saved = upsertCandidates(liveCandidates);
+                        placeSpatialRepository.markSyncCell(gridKey, activeCode, saved);
                         rememberSyncedCell(gridKey, Duration.ofHours(Math.min(ttlHours, 24)));
-                        log.info("LivePlaceDiscoveryService synced {} Google Maps places (with real photos) for grid {}",
-                                saved, gridKey);
+                        log.info("LivePlaceDiscoveryService synced {} real Google Maps places for grid {} via {}",
+                                saved, gridKey, activeCode);
                         return;
                     }
                 }
@@ -96,7 +101,9 @@ public class LivePlaceDiscoveryService {
                 }
 
                 for (ExternalPlaceProvider provider : providers) {
-                    if (!provider.isEnabled() || GOOGLE_PROVIDER_CODE.equals(provider.providerCode())) {
+                    if (!provider.isEnabled()
+                            || SERPER_PROVIDER_CODE.equals(provider.providerCode())
+                            || GOOGLE_PROVIDER_CODE.equals(provider.providerCode())) {
                         continue;
                     }
                     List<ExternalPlaceCandidate> candidates = provider.searchNearby(

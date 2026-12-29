@@ -1,0 +1,322 @@
+package com.moodgo.places.provider;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.moodgo.config.PlacesProviderProperties;
+import com.moodgo.places.entity.PlaceCategory;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
+
+/**
+ * Serper.dev Google Maps provider (2,500 free queries on signup, no credit card required).
+ * Returns real Google Maps venues, ratings, CID links, and real Google Maps venue photos.
+ */
+@Slf4j
+@Component
+@Order(0)
+public class SerperMapsProvider implements ExternalPlaceProvider {
+
+    public static final String PROVIDER_CODE = "SERPER_MAPS";
+
+    private static final String SERPER_MAPS_URL = "https://google.serper.dev/maps";
+    private static final Duration TEXT_SEARCH_TTL = Duration.ofMinutes(15);
+    private static final int MAX_SEARCH_CACHE = 200;
+    private static final Pattern GOOGLE_THUMB_SIZE_PATTERN = Pattern.compile("=w\\d+-h\\d+[^&\\s]*$");
+
+    private final PlacesProviderProperties properties;
+    private final RestClient restClient;
+    private final AtomicReference<LocalDate> quotaDay = new AtomicReference<>(LocalDate.now(ZoneOffset.UTC));
+    private final AtomicInteger dailyCalls = new AtomicInteger(0);
+    private final AtomicReference<Instant> errorBackoffUntil = new AtomicReference<>(Instant.EPOCH);
+    private final ConcurrentHashMap<String, CacheEntry<List<ExternalPlaceCandidate>>> textSearchCache = new ConcurrentHashMap<>();
+
+    public SerperMapsProvider(PlacesProviderProperties properties) {
+        this.properties = properties;
+        SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
+        factory.setConnectTimeout(3000);
+        factory.setReadTimeout(5000);
+        this.restClient = RestClient.builder()
+                .requestFactory(factory)
+                .build();
+    }
+
+    @Override
+    public String providerCode() {
+        return PROVIDER_CODE;
+    }
+
+    @Override
+    public boolean isEnabled() {
+        if (!properties.hasSerperApiKey()) {
+            return false;
+        }
+        if (Instant.now().isBefore(errorBackoffUntil.get())) {
+            return false;
+        }
+        resetQuotaIfNewDay();
+        return dailyCalls.get() < properties.resolvedSerperDailyLimit();
+    }
+
+    @Override
+    public List<ExternalPlaceCandidate> searchNearby(double latitude, double longitude, double radiusMeters, int maxResults) {
+        return querySerperMaps("quán ăn cà phê địa điểm đi chơi", latitude, longitude, maxResults, false);
+    }
+
+    public List<ExternalPlaceCandidate> searchByText(
+            String query,
+            double latitude,
+            double longitude,
+            int maxResults
+    ) {
+        if (query == null || query.isBlank()) {
+            return List.of();
+        }
+        return querySerperMaps(query.trim(), latitude, longitude, maxResults, true);
+    }
+
+    private List<ExternalPlaceCandidate> querySerperMaps(
+            String query,
+            double latitude,
+            double longitude,
+            int maxResults,
+            boolean useTextCache
+    ) {
+        if (!isEnabled()) {
+            return List.of();
+        }
+
+        String cacheKey = query.toLowerCase(Locale.ROOT)
+                + "@" + String.format(Locale.US, "%.2f:%.2f", latitude, longitude);
+        Instant now = Instant.now();
+        if (useTextCache) {
+            CacheEntry<List<ExternalPlaceCandidate>> cached = textSearchCache.get(cacheKey);
+            if (cached != null && now.isBefore(cached.expiresAt())) {
+                return cached.value();
+            }
+        }
+
+        if (dailyCalls.incrementAndGet() > properties.resolvedSerperDailyLimit()) {
+            log.warn("Serper Maps daily quota cap ({}) reached.", properties.resolvedSerperDailyLimit());
+            return List.of();
+        }
+
+        String ll = String.format(Locale.US, "@%.6f,%.6f,14z", latitude, longitude);
+        Map<String, Object> body = Map.of(
+                "q", query,
+                "ll", ll,
+                "gl", "vn",
+                "hl", "vi"
+        );
+
+        try {
+            JsonNode root = restClient.post()
+                    .uri(SERPER_MAPS_URL)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .header("X-API-KEY", properties.serperApiKey().trim())
+                    .body(body)
+                    .retrieve()
+                    .body(JsonNode.class);
+
+            List<ExternalPlaceCandidate> out = new ArrayList<>();
+            if (root != null && root.path("places").isArray()) {
+                int limit = Math.max(5, Math.min(maxResults, 20));
+                for (JsonNode node : root.path("places")) {
+                    ExternalPlaceCandidate candidate = mapSerperNode(node);
+                    if (candidate != null) {
+                        out.add(candidate);
+                    }
+                    if (out.size() >= limit) {
+                        break;
+                    }
+                }
+            }
+
+            if (useTextCache) {
+                if (textSearchCache.size() >= MAX_SEARCH_CACHE) {
+                    textSearchCache.clear();
+                }
+                textSearchCache.put(cacheKey, new CacheEntry<>(out, now.plus(TEXT_SEARCH_TTL)));
+            }
+            log.info("Serper Google Maps query '{}' at {} returned {} real places", query, ll, out.size());
+            return out;
+        } catch (Exception ex) {
+            String msg = ex.getMessage() != null ? ex.getMessage() : "";
+            if (msg.contains("401") || msg.contains("403") || msg.contains("429")) {
+                errorBackoffUntil.set(Instant.now().plus(Duration.ofMinutes(30)));
+            }
+            log.warn("Serper Google Maps query '{}' failed: {}", query, msg);
+            return List.of();
+        }
+    }
+
+    private ExternalPlaceCandidate mapSerperNode(JsonNode node) {
+        String title = node.path("title").asText("").trim();
+        double lat = node.path("latitude").asDouble(Double.NaN);
+        double lng = node.path("longitude").asDouble(Double.NaN);
+        if (title.isEmpty() || Double.isNaN(lat) || Double.isNaN(lng)) {
+            return null;
+        }
+
+        String externalId = firstNonBlank(
+                node.path("placeId").asText(""),
+                node.path("cid").asText(""),
+                node.path("fid").asText("")
+        );
+        if (externalId.isEmpty()) {
+            externalId = String.format(Locale.US, "serper_%.5f_%.5f", lat, lng);
+        }
+
+        String typeStr = node.path("type").asText("").toLowerCase(Locale.ROOT);
+        PlaceCategory category = classifySerperType(typeStr, title);
+        String address = node.path("address").asText("").trim();
+        if (address.isEmpty()) {
+            address = "Việt Nam";
+        }
+
+        double rawRating = node.path("rating").asDouble(4.3);
+        BigDecimal rating = BigDecimal.valueOf(Math.max(0.0, Math.min(5.0, rawRating)))
+                .setScale(2, RoundingMode.HALF_UP);
+        int reviewCount = Math.max(0, node.path("ratingCount").asInt(20));
+
+        String cid = node.path("cid").asText("").trim();
+        String mapsUrl = !cid.isEmpty() && cid.matches("^\\d+$")
+                ? "https://www.google.com/maps?cid=" + cid
+                : buildSearchGoogleMapsUrl(title, lat, lng);
+
+        String realPhoto = upgradeGoogleThumbnailUrl(node.path("thumbnailUrl").asText(""));
+        if (realPhoto == null) {
+            realPhoto = LivePlaceImageResolver.resolveFallbackImage(title, category);
+        }
+
+        int minPrice = switch (category) {
+            case DRINK -> 35000;
+            case SCENIC -> 0;
+            case FOOD -> 50000;
+        };
+        int maxPrice = switch (category) {
+            case DRINK -> 75000;
+            case SCENIC -> 50000;
+            case FOOD -> 160000;
+        };
+
+        return new ExternalPlaceCandidate(
+                PROVIDER_CODE,
+                truncate(externalId, 160),
+                truncate(title, 200),
+                category,
+                lat,
+                lng,
+                address,
+                extractDistrictFromAddress(address),
+                extractProvinceFromAddress(address),
+                minPrice,
+                maxPrice,
+                category == PlaceCategory.SCENIC ? 20000 : 0,
+                5000,
+                mapsUrl,
+                realPhoto,
+                rating,
+                reviewCount
+        );
+    }
+
+    /**
+     * Upgrades small Google Maps thumbnails (=w80-h92-...) to crisp 800x600 HD photos.
+     */
+    public static String upgradeGoogleThumbnailUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.isBlank()) {
+            return null;
+        }
+        String trimmed = rawUrl.trim();
+        if (!trimmed.startsWith("https://") || trimmed.contains(" ")) {
+            return null;
+        }
+        if (trimmed.contains("googleusercontent.com")) {
+            return GOOGLE_THUMB_SIZE_PATTERN.matcher(trimmed).replaceFirst("=w800-h600-k-no");
+        }
+        return trimmed;
+    }
+
+    private PlaceCategory classifySerperType(String type, String title) {
+        String combined = (type + " " + title).toLowerCase(Locale.ROOT);
+        if (combined.contains("cà phê") || combined.contains("coffee") || combined.contains("cafe")
+                || combined.contains("trà sữa") || combined.contains("tea") || combined.contains("bar")
+                || combined.contains("pub") || combined.contains("tiệm trà")) {
+            return PlaceCategory.DRINK;
+        }
+        if (combined.contains("công viên") || combined.contains("park") || combined.contains("bảo tàng")
+                || combined.contains("museum") || combined.contains("chùa") || combined.contains("đền")
+                || combined.contains("di tích") || combined.contains("du lịch") || combined.contains("attraction")) {
+            return PlaceCategory.SCENIC;
+        }
+        return PlaceCategory.FOOD;
+    }
+
+    private String extractDistrictFromAddress(String address) {
+        String[] parts = address.split(",");
+        if (parts.length >= 3) {
+            return truncate(parts[parts.length - 3].trim(), 100);
+        }
+        return null;
+    }
+
+    private String extractProvinceFromAddress(String address) {
+        String[] parts = address.split(",");
+        if (parts.length >= 2) {
+            String candidate = parts[parts.length - 2].trim();
+            if (!candidate.equalsIgnoreCase("Việt Nam") && !candidate.equalsIgnoreCase("Vietnam")) {
+                return truncate(candidate, 100);
+            }
+        }
+        return null;
+    }
+
+    private String buildSearchGoogleMapsUrl(String name, double lat, double lng) {
+        String encoded = URLEncoder.encode(name, StandardCharsets.UTF_8);
+        return String.format(Locale.US, "https://www.google.com/maps/search/?api=1&query=%s+%.6f,%.6f", encoded, lat, lng);
+    }
+
+    private void resetQuotaIfNewDay() {
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        LocalDate previous = quotaDay.get();
+        if (!today.equals(previous) && quotaDay.compareAndSet(previous, today)) {
+            dailyCalls.set(0);
+        }
+    }
+
+    private String firstNonBlank(String... values) {
+        for (String v : values) {
+            if (v != null && !v.isBlank()) {
+                return v.trim();
+            }
+        }
+        return "";
+    }
+
+    private String truncate(String s, int max) {
+        return s.length() <= max ? s : s.substring(0, max);
+    }
+
+    private record CacheEntry<T>(T value, Instant expiresAt) {
+    }
+}

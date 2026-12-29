@@ -6,6 +6,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 public record PlacesProviderProperties(
         String googleApiKey,
         Integer googleDailyLimit,
+        String serperApiKey,
+        Integer serperDailyLimit,
         Boolean osmEnabled,
         Integer syncThreshold,
         Integer syncTtlHours
@@ -16,6 +18,14 @@ public record PlacesProviderProperties(
 
     public int resolvedGoogleDailyLimit() {
         return googleDailyLimit != null && googleDailyLimit > 0 ? googleDailyLimit : 100;
+    }
+
+    public boolean hasSerperApiKey() {
+        return serperApiKey != null && !serperApiKey.isBlank();
+    }
+
+    public int resolvedSerperDailyLimit() {
+        return serperDailyLimit != null && serperDailyLimit > 0 ? serperDailyLimit : 100;
     }
 
     public boolean isOsmEnabled() {
