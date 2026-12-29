@@ -152,7 +152,8 @@ public class ContextScoringService {
                 .filter(place -> place.id() == null || !excludedIds.contains(place.id()))
                 .map(place -> scorePlace(place, weatherBucket, normalizedMood, radiusKm))
                 .sorted(Comparator
-                        .comparingDouble(RecommendedPlaceDto::score).reversed()
+                        .comparing((RecommendedPlaceDto dto) -> hasStockOrMissingPhoto(dto.place()))
+                        .thenComparing(Comparator.comparingDouble(RecommendedPlaceDto::score).reversed())
                         .thenComparingDouble(dto -> dto.place().distanceKm() != null
                                 ? dto.place().distanceKm()
                                 : Double.MAX_VALUE)
@@ -163,6 +164,13 @@ public class ContextScoringService {
                 .toList();
 
         return new ScoringPipelineResult(weather, scored);
+    }
+
+    private boolean hasStockOrMissingPhoto(PlaceSummaryResponse place) {
+        if (place == null || place.coverImageKey() == null || place.coverImageKey().isBlank()) {
+            return true;
+        }
+        return place.coverImageKey().toLowerCase(Locale.ROOT).contains("images.unsplash.com");
     }
 
     private RecommendedPlaceDto scorePlace(

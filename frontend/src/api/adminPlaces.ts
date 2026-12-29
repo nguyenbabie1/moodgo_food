@@ -72,3 +72,25 @@ export async function updateAdminPlaceCoverImageApi(
   );
   return res.data.data;
 }
+
+export interface SyncRealImagesResponse {
+  processed: number;
+  updated: number;
+  skipped: number;
+  remainingStockImages: number;
+  providerUsed: string;
+}
+
+export async function syncAdminPlaceRealImagesApi(
+  batchSize = 10
+): Promise<SyncRealImagesResponse> {
+  const res = await apiClient.post<ApiResponse<SyncRealImagesResponse>>(
+    '/admin/places/sync-real-images',
+    null,
+    {
+      params: { batchSize },
+      timeout: 60000,
+    }
+  );
+  return res.data.data;
+}

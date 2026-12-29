@@ -279,7 +279,56 @@ class ContextScoringServiceTest {
         );
     }
 
+    @Test
+    void recommendShouldPrioritizeRealGooglePhotosOverStockUnsplash() {
+        double lat = 21.0285;
+        double lng = 105.8542;
+        WeatherResponse weather = sampleWeather(lat, lng, "cold", "CLOUDY", "Trời se lạnh");
+
+        PlaceSummaryResponse stockPlace = samplePlaceWithImage(
+                "Quán Seed Ảnh Mẫu",
+                0.2,
+                "4.90",
+                "https://images.unsplash.com/photo-1547592166-23ac45744acd?auto=format&fit=crop&w=1080&q=80",
+                List.of(
+                        new PlaceTagDto("cold", "WEATHER", "Trời lạnh", new BigDecimal("0.95")),
+                        new PlaceTagDto("chill", "MOOD", "Thư giãn", new BigDecimal("0.95"))
+                )
+        );
+        PlaceSummaryResponse realGooglePlace = samplePlaceWithImage(
+                "Quán Thật Google Maps",
+                1.0,
+                "4.50",
+                "https://lh3.googleusercontent.com/p/AF1QipRealPhoto=w800-h600-k-no",
+                List.of(
+                        new PlaceTagDto("cold", "WEATHER", "Trời lạnh", new BigDecimal("0.80"))
+                )
+        );
+
+        when(weatherService.getCurrentWeather(lat, lng)).thenReturn(weather);
+        when(placeService.findNearby(lat, lng, 5.0, null, null, false, 100))
+                .thenReturn(List.of(stockPlace, realGooglePlace));
+
+        RecommendationResponse response = contextScoringService.recommend(
+                new RecommendationRequest(lat, lng, "chill", null, 5.0, null, false, 10, null)
+        );
+
+        assertThat(response.items()).hasSize(2);
+        assertThat(response.items().get(0).place().name()).isEqualTo("Quán Thật Google Maps");
+        assertThat(response.items().get(1).place().name()).isEqualTo("Quán Seed Ảnh Mẫu");
+    }
+
     private PlaceSummaryResponse samplePlace(String name, double distanceKm, String rating, List<PlaceTagDto> tags) {
+        return samplePlaceWithImage(name, distanceKm, rating, null, tags);
+    }
+
+    private PlaceSummaryResponse samplePlaceWithImage(
+            String name,
+            double distanceKm,
+            String rating,
+            String coverImageKey,
+            List<PlaceTagDto> tags
+    ) {
         return new PlaceSummaryResponse(
                 UUID.randomUUID(),
                 name,
@@ -296,7 +345,7 @@ class ContextScoringServiceTest {
                 0,
                 5000,
                 "https://maps.google.com/?q=21.0285,105.8542",
-                null,
+                coverImageKey,
                 new BigDecimal(rating),
                 100,
                 "ACTIVE",

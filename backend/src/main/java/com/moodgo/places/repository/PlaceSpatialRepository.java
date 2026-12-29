@@ -7,6 +7,7 @@ import com.moodgo.places.dto.PlaceUpsertRequest;
 import com.moodgo.places.entity.PlaceCategory;
 import com.moodgo.places.entity.PlaceStatus;
 import com.moodgo.places.provider.ExternalPlaceCandidate;
+import com.moodgo.places.provider.SerperMapsProvider;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.RowMapper;
@@ -494,9 +495,7 @@ public class PlaceSpatialRepository {
         );
         if (!existingIds.isEmpty()) {
             // Upgrade existing place with real Google Maps photo & link if available
-            boolean isRealGooglePhoto = candidate.coverImageKey() != null
-                    && (candidate.coverImageKey().startsWith("/api/places/google-photo")
-                    || candidate.coverImageKey().contains("googleusercontent.com"));
+            boolean isRealGooglePhoto = SerperMapsProvider.isRealVenuePhoto(candidate.coverImageKey());
             if (("GOOGLE_PLACES".equals(candidate.externalSource()) || "SERPER_MAPS".equals(candidate.externalSource()))
                     && isRealGooglePhoto) {
                 String upgradeSql = """
@@ -555,9 +554,10 @@ public class PlaceSpatialRepository {
                     review_count = EXCLUDED.review_count,
                     last_synced_at = NOW(),
                     updated_at = NOW()
+                RETURNING id
                 """;
 
-        int affected = jdbcTemplate.update(
+        List<UUID> savedIds = jdbcTemplate.query(
                 sql,
                 new MapSqlParameterSource()
                         .addValue("id", UUID.randomUUID())
@@ -578,9 +578,177 @@ public class PlaceSpatialRepository {
                         .addValue("avgRating", candidate.avgRating())
                         .addValue("reviewCount", candidate.reviewCount())
                         .addValue("externalSource", candidate.externalSource())
-                        .addValue("externalPlaceId", candidate.externalPlaceId())
+                        .addValue("externalPlaceId", candidate.externalPlaceId()),
+                (rs, rowNum) -> rs.getObject("id", UUID.class)
         );
-        return affected > 0;
+        if (!savedIds.isEmpty()) {
+            seedDefaultContextTagsIfMissing(savedIds.get(0), candidate.name(), candidate.category());
+            return true;
+        }
+        return false;
+    }
+
+    private void seedDefaultContextTagsIfMissing(UUID placeId, String name, PlaceCategory category) {
+        if (placeId == null || category == null) {
+            return;
+        }
+        Integer existingCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM place_context_tags WHERE place_id = :placeId",
+                new MapSqlParameterSource("placeId", placeId),
+                Integer.class
+        );
+        if (existingCount != null && existingCount > 0) {
+            return;
+        }
+
+        String lower = name != null ? name.toLowerCase(java.util.Locale.ROOT) : "";
+        Map<String, Double> tagWeights = new LinkedHashMap<>();
+
+        switch (category) {
+            case DRINK -> {
+                tagWeights.put("rainy", 0.88);
+                tagWeights.put("cool", 0.88);
+                tagWeights.put("hot", 0.85);
+                tagWeights.put("cold", 0.82);
+                tagWeights.put("chill", 0.90);
+                tagWeights.put("dating", 0.84);
+                tagWeights.put("deadline", 0.82);
+                tagWeights.put("indoor", 0.90);
+                tagWeights.put("wifi_plug", 0.84);
+                tagWeights.put("afternoon", 0.90);
+                tagWeights.put("evening", 0.86);
+                if (lower.contains("rooftop") || lower.contains("bar") || lower.contains("pub") || lower.contains("lounge")) {
+                    tagWeights.put("rooftop", 0.88);
+                    tagWeights.put("hangout", 0.88);
+                    tagWeights.put("late_night", 0.86);
+                }
+            }
+            case SCENIC -> {
+                tagWeights.put("sunny", 0.90);
+                tagWeights.put("cool", 0.92);
+                tagWeights.put("healing", 0.88);
+                tagWeights.put("chill", 0.88);
+                tagWeights.put("dating", 0.86);
+                tagWeights.put("outdoor", 0.90);
+                tagWeights.put("morning", 0.86);
+                tagWeights.put("afternoon", 0.90);
+            }
+            case FOOD -> {
+                boolean warmDish = lower.contains("lẩu") || lower.contains("nướng")
+                        || lower.contains("phở") || lower.contains("bún") || lower.contains("cháo");
+                if (warmDish) {
+                    tagWeights.put("cold", 0.90);
+                    tagWeights.put("rainy", 0.86);
+                    tagWeights.put("cool", 0.85);
+                    tagWeights.put("comfort", 0.86);
+                    tagWeights.put("hangout", 0.88);
+                } else {
+                    tagWeights.put("cool", 0.85);
+                    tagWeights.put("sunny", 0.82);
+                    tagWeights.put("rainy", 0.80);
+                    tagWeights.put("cold", 0.80);
+                    tagWeights.put("energize", 0.85);
+                    tagWeights.put("hangout", 0.85);
+                }
+                tagWeights.put("indoor", 0.85);
+                tagWeights.put("lunch", 0.88);
+                tagWeights.put("evening", 0.88);
+            }
+        }
+
+        String insertSql = """
+                INSERT INTO place_context_tags (place_id, tag_id, weight)
+                SELECT :placeId, ct.id, :weight
+                FROM context_tags ct
+                WHERE ct.code = :code
+                ON CONFLICT (place_id, tag_id) DO NOTHING
+                """;
+        for (Map.Entry<String, Double> entry : tagWeights.entrySet()) {
+            jdbcTemplate.update(
+                    insertSql,
+                    new MapSqlParameterSource()
+                            .addValue("placeId", placeId)
+                            .addValue("code", entry.getKey())
+                            .addValue("weight", BigDecimal.valueOf(entry.getValue()))
+            );
+        }
+    }
+
+    public List<PlaceRow> findActivePlacesWithStockOrMissingImages(int limit) {
+        String sql = """
+                SELECT p.id,
+                       p.name,
+                       p.category,
+                       ST_Y(p.location::geometry) AS latitude,
+                       ST_X(p.location::geometry) AS longitude,
+                       NULL::double precision AS distance_km,
+                       p.address,
+                       p.district,
+                       p.open_hours_json::text AS open_hours_json,
+                       p.avg_price_min,
+                       p.avg_price_max,
+                       p.entrance_fee,
+                       p.parking_fee,
+                       p.google_maps_url,
+                       p.cover_image_key,
+                       p.avg_rating,
+                       p.review_count,
+                       p.status
+                FROM places p
+                WHERE p.status = 'ACTIVE'
+                  AND (p.cover_image_key IS NULL
+                       OR TRIM(p.cover_image_key) = ''
+                       OR LOWER(p.cover_image_key) LIKE '%images.unsplash.com%')
+                  AND (p.last_synced_at IS NULL OR p.last_synced_at < NOW() - INTERVAL '24 hours')
+                ORDER BY p.last_synced_at ASC NULLS FIRST, p.created_at ASC, p.id ASC
+                LIMIT :limit
+                """;
+        return jdbcTemplate.query(
+                sql,
+                new MapSqlParameterSource("limit", Math.max(1, Math.min(limit, 50))),
+                placeRowMapper()
+        );
+    }
+
+    public void markImageSyncAttempted(UUID placeId) {
+        jdbcTemplate.update(
+                "UPDATE places SET last_synced_at = NOW(), updated_at = NOW() WHERE id = :id",
+                new MapSqlParameterSource("id", placeId)
+        );
+    }
+
+    public int countActivePlacesWithStockOrMissingImages() {
+        Integer count = jdbcTemplate.queryForObject(
+                """
+                SELECT COUNT(*)
+                FROM places p
+                WHERE p.status = 'ACTIVE'
+                  AND (p.cover_image_key IS NULL
+                       OR TRIM(p.cover_image_key) = ''
+                       OR LOWER(p.cover_image_key) LIKE '%images.unsplash.com%')
+                """,
+                new MapSqlParameterSource(),
+                Integer.class
+        );
+        return count != null ? count : 0;
+    }
+
+    public void updateRealImageAndMapsUrl(UUID placeId, String coverImageKey, String googleMapsUrl) {
+        String sql = """
+                UPDATE places
+                SET cover_image_key = :coverImageKey,
+                    google_maps_url = COALESCE(:googleMapsUrl, google_maps_url),
+                    last_synced_at = NOW(),
+                    updated_at = NOW()
+                WHERE id = :id
+                """;
+        jdbcTemplate.update(
+                sql,
+                new MapSqlParameterSource()
+                        .addValue("id", placeId)
+                        .addValue("coverImageKey", coverImageKey)
+                        .addValue("googleMapsUrl", trimToNull(googleMapsUrl))
+        );
     }
 
     public List<PlaceRow> searchActiveByKeyword(String keyword, Double latitude, Double longitude, int limit) {

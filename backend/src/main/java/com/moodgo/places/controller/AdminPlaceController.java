@@ -4,6 +4,7 @@ import com.moodgo.common.ApiResponse;
 import com.moodgo.places.dto.AdminPlaceImageItem;
 import com.moodgo.places.dto.AdminPlaceImagePageResponse;
 import com.moodgo.places.dto.PlaceSummaryResponse;
+import com.moodgo.places.dto.SyncRealImagesResponse;
 import com.moodgo.places.dto.UpdatePlaceCoverImageRequest;
 import com.moodgo.places.entity.PlaceCategory;
 import com.moodgo.places.service.PlaceService;
@@ -17,6 +18,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -55,6 +57,15 @@ public class AdminPlaceController {
     ) {
         AdminPlaceImageItem updated = placeService.updatePlaceCoverImage(id, request.coverImageKey());
         return ResponseEntity.ok(ApiResponse.ok("Cập nhật ảnh đại diện địa điểm thành công", updated));
+    }
+
+    @PostMapping("/sync-real-images")
+    @Operation(summary = "Batch replace stock Unsplash cover images with real Google Maps photos via Serper or Google Places")
+    public ResponseEntity<ApiResponse<SyncRealImagesResponse>> syncRealImages(
+            @RequestParam(defaultValue = "10") int batchSize
+    ) {
+        SyncRealImagesResponse result = placeService.syncRealImagesForStockPlaces(batchSize);
+        return ResponseEntity.ok(ApiResponse.ok("Đồng bộ ảnh thật Google Maps hoàn tất", result));
     }
 
     @GetMapping("/pending")

@@ -12,6 +12,7 @@ import org.springframework.web.client.RestClient;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
@@ -41,7 +42,7 @@ public class SerperMapsProvider implements ExternalPlaceProvider {
     private static final String SERPER_MAPS_URL = "https://google.serper.dev/maps";
     private static final Duration TEXT_SEARCH_TTL = Duration.ofMinutes(15);
     private static final int MAX_SEARCH_CACHE = 200;
-    private static final Pattern GOOGLE_THUMB_SIZE_PATTERN = Pattern.compile("=w\\d+-h\\d+[^&\\s]*$");
+    private static final Pattern GOOGLE_THUMB_SIZE_PATTERN = Pattern.compile("=(?:w\\d+-h\\d+|s\\d+)[^&\\s]*$");
 
     private final PlacesProviderProperties properties;
     private final RestClient restClient;
@@ -92,6 +93,70 @@ public class SerperMapsProvider implements ExternalPlaceProvider {
             return List.of();
         }
         return querySerperMaps(query.trim(), latitude, longitude, maxResults, true);
+    }
+
+    /**
+     * Looks up a specific venue by name & address on Google Maps via Serper
+     * and returns the first candidate within 600m that has a real (non-Unsplash) venue photo.
+     */
+    public ExternalPlaceCandidate findBestRealPhotoMatch(
+            String name,
+            String address,
+            double latitude,
+            double longitude
+    ) {
+        if (name == null || name.isBlank() || !isEnabled()) {
+            return null;
+        }
+        String query = (address != null && !address.isBlank())
+                ? name.trim() + " " + address.trim()
+                : name.trim();
+        List<ExternalPlaceCandidate> candidates = querySerperMaps(query, latitude, longitude, 5, true);
+        for (ExternalPlaceCandidate c : candidates) {
+            if (isRealVenuePhoto(c.coverImageKey())
+                    && haversineMeters(latitude, longitude, c.latitude(), c.longitude()) <= 600.0) {
+                return c;
+            }
+        }
+        return null;
+    }
+
+    public static double haversineMeters(double lat1, double lng1, double lat2, double lng2) {
+        double earthRadiusM = 6371000.0;
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLng = Math.toRadians(lng2 - lng1);
+        double a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2))
+                * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+        return earthRadiusM * 2.0 * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a));
+    }
+
+    public static boolean isRealVenuePhoto(String url) {
+        if (url == null || url.isBlank()) {
+            return false;
+        }
+        String trimmed = url.trim();
+        if (trimmed.length() > 500 || trimmed.chars().anyMatch(Character::isWhitespace)) {
+            return false;
+        }
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("/api/places/google-photo") || lower.startsWith("/api/media/")) {
+            return true;
+        }
+        try {
+            URI uri = URI.create(trimmed);
+            if (!"https".equalsIgnoreCase(uri.getScheme())) {
+                return false;
+            }
+            String host = uri.getHost();
+            if (host == null || host.isBlank()) {
+                return false;
+            }
+            String lowerHost = host.toLowerCase(Locale.ROOT);
+            return !lowerHost.equals("images.unsplash.com") && !lowerHost.endsWith(".unsplash.com");
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
     }
 
     private List<ExternalPlaceCandidate> querySerperMaps(
@@ -203,7 +268,12 @@ public class SerperMapsProvider implements ExternalPlaceProvider {
                 ? "https://www.google.com/maps?cid=" + cid
                 : buildSearchGoogleMapsUrl(title, lat, lng);
 
-        String realPhoto = upgradeGoogleThumbnailUrl(node.path("thumbnailUrl").asText(""));
+        String rawPhoto = firstNonBlank(
+                node.path("thumbnailUrl").asText(""),
+                node.path("imageUrl").asText(""),
+                node.path("thumbnail").asText("")
+        );
+        String realPhoto = upgradeGoogleThumbnailUrl(rawPhoto);
         if (realPhoto == null) {
             realPhoto = LivePlaceImageResolver.resolveFallbackImage(title, category);
         }
@@ -248,13 +318,24 @@ public class SerperMapsProvider implements ExternalPlaceProvider {
             return null;
         }
         String trimmed = rawUrl.trim();
-        if (!trimmed.startsWith("https://") || trimmed.contains(" ")) {
+        if (trimmed.length() > 500 || trimmed.chars().anyMatch(Character::isWhitespace)) {
             return null;
         }
-        if (trimmed.contains("googleusercontent.com")) {
-            return GOOGLE_THUMB_SIZE_PATTERN.matcher(trimmed).replaceFirst("=w800-h600-k-no");
+        try {
+            URI uri = URI.create(trimmed);
+            String host = uri.getHost();
+            if (!"https".equalsIgnoreCase(uri.getScheme()) || host == null || host.isBlank()) {
+                return null;
+            }
+            String lowerHost = host.toLowerCase(Locale.ROOT);
+            if (lowerHost.equals("googleusercontent.com") || lowerHost.endsWith(".googleusercontent.com")) {
+                String upgraded = GOOGLE_THUMB_SIZE_PATTERN.matcher(trimmed).replaceFirst("=w800-h600-k-no");
+                return upgraded.length() <= 500 ? upgraded : null;
+            }
+            return trimmed;
+        } catch (IllegalArgumentException ex) {
+            return null;
         }
-        return trimmed;
     }
 
     private PlaceCategory classifySerperType(String type, String title) {

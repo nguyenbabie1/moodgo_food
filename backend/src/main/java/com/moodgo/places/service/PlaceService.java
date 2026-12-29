@@ -1,5 +1,6 @@
 package com.moodgo.places.service;
 
+import com.moodgo.common.exception.DuplicateResourceException;
 import com.moodgo.common.exception.ResourceNotFoundException;
 import com.moodgo.places.dto.AdminPlaceImageItem;
 import com.moodgo.places.dto.AdminPlaceImagePageResponse;
@@ -7,6 +8,7 @@ import com.moodgo.places.dto.ContextTagResponse;
 import com.moodgo.places.dto.PlaceSummaryResponse;
 import com.moodgo.places.dto.PlaceTagDto;
 import com.moodgo.places.dto.PlaceUpsertRequest;
+import com.moodgo.places.dto.SyncRealImagesResponse;
 import com.moodgo.places.entity.Place;
 import com.moodgo.places.entity.PlaceCategory;
 import com.moodgo.places.entity.PlaceStatus;
@@ -41,6 +43,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
 
 @Service
@@ -65,6 +68,7 @@ public class PlaceService {
     private final GooglePlacesProvider googlePlacesProvider;
     private final OsmOverpassProvider osmOverpassProvider;
     private final Clock clock;
+    private final AtomicBoolean realImageSyncInProgress = new AtomicBoolean(false);
 
     @Autowired
     public PlaceService(
@@ -419,6 +423,74 @@ public class PlaceService {
         return contextTagRepository.findAllByOrderByGroupTypeAscIdAsc().stream()
                 .map(ContextTagResponse::from)
                 .toList();
+    }
+
+    public SyncRealImagesResponse syncRealImagesForStockPlaces(int batchSize) {
+        int safeBatch = Math.max(1, Math.min(batchSize, 15));
+        boolean useSerper = serperMapsProvider != null && serperMapsProvider.isEnabled();
+        boolean useGoogle = !useSerper && googlePlacesProvider != null && googlePlacesProvider.isEnabled();
+
+        if (!useSerper && !useGoogle) {
+            throw new IllegalArgumentException(
+                    "Chưa cấu hình hoặc đã hết hạn mức SERPER_API_KEY / GOOGLE_PLACES_API_KEY."
+            );
+        }
+
+        if (!realImageSyncInProgress.compareAndSet(false, true)) {
+            throw new DuplicateResourceException(
+                    "Đang có một tiến trình đồng bộ ảnh thật Google Maps khác đang chạy, vui lòng đợi hoàn tất."
+            );
+        }
+
+        try {
+            String providerUsed = useSerper ? SerperMapsProvider.PROVIDER_CODE : "GOOGLE_PLACES";
+            List<PlaceRow> targets = placeSpatialRepository.findActivePlacesWithStockOrMissingImages(safeBatch);
+            int processed = 0;
+            int updated = 0;
+            int skipped = 0;
+
+            for (PlaceRow row : targets) {
+                if (useSerper ? !serperMapsProvider.isEnabled() : !googlePlacesProvider.isEnabled()) {
+                    break;
+                }
+                processed++;
+                ExternalPlaceCandidate match = null;
+                if (useSerper) {
+                    match = serperMapsProvider.findBestRealPhotoMatch(
+                            row.name(), row.address(), row.latitude(), row.longitude()
+                    );
+                } else {
+                    String query = row.address() != null && !row.address().isBlank()
+                            ? row.name() + " " + row.address()
+                            : row.name();
+                    List<ExternalPlaceCandidate> found = googlePlacesProvider.searchByText(
+                            query, row.latitude(), row.longitude(), 5000.0, 5
+                    );
+                    for (ExternalPlaceCandidate c : found) {
+                        if (SerperMapsProvider.isRealVenuePhoto(c.coverImageKey())
+                                && SerperMapsProvider.haversineMeters(row.latitude(), row.longitude(), c.latitude(), c.longitude()) <= 600.0) {
+                            match = c;
+                            break;
+                        }
+                    }
+                }
+
+                if (match != null && SerperMapsProvider.isRealVenuePhoto(match.coverImageKey())) {
+                    placeSpatialRepository.updateRealImageAndMapsUrl(
+                            row.id(), match.coverImageKey(), match.googleMapsUrl()
+                    );
+                    updated++;
+                } else {
+                    placeSpatialRepository.markImageSyncAttempted(row.id());
+                    skipped++;
+                }
+            }
+
+            int remaining = placeSpatialRepository.countActivePlacesWithStockOrMissingImages();
+            return new SyncRealImagesResponse(processed, updated, skipped, remaining, providerUsed);
+        } finally {
+            realImageSyncInProgress.set(false);
+        }
     }
 
     public boolean isOpenAt(Map<String, Object> openHoursJson, ZonedDateTime dateTime) {

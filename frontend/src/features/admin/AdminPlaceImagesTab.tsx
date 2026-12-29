@@ -19,6 +19,7 @@ import {
   AdminPlaceCategoryFilter,
   AdminPlaceImageItem,
   AdminPlaceImagePageResponse,
+  syncAdminPlaceRealImagesApi,
 } from '../../api/adminPlaces';
 import { extractApiErrorMessage } from '../../api/client';
 import { resolveMediaUrl, uploadMediaApi } from '../../api/media';
@@ -355,7 +356,40 @@ export function AdminPlaceImagesTab({
   onUpdateCoverImage,
   onNotify,
 }: AdminPlaceImagesTabProps) {
+  const [isSyncingRealImages, setIsSyncingRealImages] = useState(false);
+
   const items = data?.items ?? [];
+
+  const handleSyncRealImages = async () => {
+    setIsSyncingRealImages(true);
+    try {
+      const result = await syncAdminPlaceRealImagesApi(10);
+      if (result.updated > 0) {
+        onNotify(
+          'success',
+          `Đã cập nhật ${result.updated}/${result.processed} quán sang ảnh thật Google Maps (còn ${result.remainingStockImages} quán ảnh mẫu).`
+        );
+      } else if (result.remainingStockImages === 0) {
+        onNotify('success', 'Tất cả địa điểm đã dùng ảnh thật!');
+      } else {
+        onNotify(
+          'danger',
+          `Không tìm thấy ảnh thật mới cho đợt ${result.processed} quán này (còn ${result.remainingStockImages} quán ảnh mẫu).`
+        );
+      }
+      onRefresh();
+    } catch (err: unknown) {
+      onNotify(
+        'danger',
+        extractApiErrorMessage(
+          err,
+          'Đồng bộ ảnh thật Google Maps thất bại. Vui lòng kiểm tra SERPER_API_KEY.'
+        )
+      );
+    } finally {
+      setIsSyncingRealImages(false);
+    }
+  };
   const totalPages = data?.totalPages ?? 0;
   const totalElements = data?.totalElements ?? 0;
   const currentPage = data?.page ?? page;
@@ -436,8 +470,28 @@ export function AdminPlaceImagesTab({
           <m.button
             type="button"
             whileTap={{ scale: 0.96 }}
+            onClick={handleSyncRealImages}
+            disabled={isSyncingRealImages || isFetching}
+            title="Tra cứu Google Maps qua Serper và thay thế đợt 10 quán đang dùng ảnh mẫu Unsplash"
+            className="btn-glass-accent inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold disabled:opacity-60"
+          >
+            {isSyncingRealImages ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+            )}
+            <span>
+              {isSyncingRealImages
+                ? 'Đang đồng bộ ảnh...'
+                : 'Đồng bộ ảnh thật Google Maps'}
+            </span>
+          </m.button>
+
+          <m.button
+            type="button"
+            whileTap={{ scale: 0.96 }}
             onClick={onRefresh}
-            disabled={isFetching}
+            disabled={isFetching || isSyncingRealImages}
             className="btn-glass-light inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold disabled:opacity-60"
           >
             <RefreshCw
