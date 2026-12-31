@@ -33,6 +33,10 @@ import java.util.UUID;
 public class PlaceSpatialRepository {
 
     private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
+    private static final String VI_ACCENTED =
+            "àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ";
+    private static final String VI_PLAIN =
+            "aaaaaaaaaaaaaaaaaeeeeeeeeeeeiiiiiooooooooooooooooouuuuuuuuuuuyyyyyd";
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
@@ -477,6 +481,10 @@ public class PlaceSpatialRepository {
     }
 
     public boolean upsertExternalPlace(ExternalPlaceCandidate candidate) {
+        return upsertExternalPlaceReturningId(candidate).isPresent();
+    }
+
+    public Optional<UUID> upsertExternalPlaceReturningId(ExternalPlaceCandidate candidate) {
         // Check if a curated/OSM place with the same name already exists within 40 meters
         String dedupeSql = """
                 SELECT p.id
@@ -496,13 +504,17 @@ public class PlaceSpatialRepository {
                 (rs, rowNum) -> rs.getObject("id", UUID.class)
         );
         if (!existingIds.isEmpty()) {
-            // Upgrade existing place with real Google Maps photo & link if available
+            UUID existingId = existingIds.get(0);
+            // Upgrade existing place with real Google Maps photo & link if available (preserve /api/media/)
             boolean isRealGooglePhoto = SerperMapsProvider.isRealVenuePhoto(candidate.coverImageKey());
             if (("GOOGLE_PLACES".equals(candidate.externalSource()) || "SERPER_MAPS".equals(candidate.externalSource()))
                     && isRealGooglePhoto) {
                 String upgradeSql = """
                         UPDATE places
-                        SET cover_image_key = :coverImageKey,
+                        SET cover_image_key = CASE
+                                WHEN cover_image_key LIKE '/api/media/%' THEN cover_image_key
+                                ELSE :coverImageKey
+                            END,
                             google_maps_url = COALESCE(:googleMapsUrl, google_maps_url),
                             avg_rating = :avgRating,
                             review_count = GREATEST(review_count, :reviewCount),
@@ -513,15 +525,14 @@ public class PlaceSpatialRepository {
                 jdbcTemplate.update(
                         upgradeSql,
                         new MapSqlParameterSource()
-                                .addValue("id", existingIds.get(0))
+                                .addValue("id", existingId)
                                 .addValue("coverImageKey", candidate.coverImageKey())
                                 .addValue("googleMapsUrl", trimToNull(candidate.googleMapsUrl()))
                                 .addValue("avgRating", candidate.avgRating())
                                 .addValue("reviewCount", candidate.reviewCount())
                 );
-                return true;
             }
-            return false;
+            return Optional.of(existingId);
         }
 
         String defaultOpenHours = "{\"default\":{\"open\":\"07:00\",\"close\":\"22:30\"}}";
@@ -585,10 +596,11 @@ public class PlaceSpatialRepository {
                 (rs, rowNum) -> rs.getObject("id", UUID.class)
         );
         if (!savedIds.isEmpty()) {
-            seedDefaultContextTagsIfMissing(savedIds.get(0), candidate.name(), candidate.category());
-            return true;
+            UUID savedId = savedIds.get(0);
+            seedDefaultContextTagsIfMissing(savedId, candidate.name(), candidate.category());
+            return Optional.of(savedId);
         }
-        return false;
+        return Optional.empty();
     }
 
     private void seedDefaultContextTagsIfMissing(UUID placeId, String name, PlaceCategory category) {
@@ -756,14 +768,104 @@ public class PlaceSpatialRepository {
         );
     }
 
-    public List<PlaceRow> searchActiveByKeyword(String keyword, Double latitude, Double longitude, int limit) {
+    public List<PlaceRow> findActiveByIdsWithCoordinates(List<UUID> ids, Double latitude, Double longitude) {
+        if (ids == null || ids.isEmpty()) {
+            return Collections.emptyList();
+        }
         boolean hasCoords = latitude != null && longitude != null;
         String distanceSelect = hasCoords
                 ? "ST_Distance(p.location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography) / 1000.0 AS distance_km"
                 : "NULL::double precision AS distance_km";
+
+        String sql = """
+                SELECT p.id,
+                       p.name,
+                       p.category,
+                       ST_Y(p.location::geometry) AS latitude,
+                       ST_X(p.location::geometry) AS longitude,
+                       %s,
+                       p.address,
+                       p.district,
+                       p.open_hours_json::text AS open_hours_json,
+                       p.avg_price_min,
+                       p.avg_price_max,
+                       p.entrance_fee,
+                       p.parking_fee,
+                       p.google_maps_url,
+                       p.cover_image_key,
+                       p.avg_rating,
+                       p.review_count,
+                       p.status
+                FROM places p
+                WHERE p.status = 'ACTIVE'
+                  AND p.id IN (:ids)
+                """.formatted(distanceSelect);
+
+        MapSqlParameterSource params = new MapSqlParameterSource("ids", ids);
+        if (hasCoords) {
+            params.addValue("lat", latitude);
+            params.addValue("lng", longitude);
+        }
+
+        List<PlaceRow> rows = jdbcTemplate.query(sql, params, placeRowMapper());
+        Map<UUID, PlaceRow> byId = new LinkedHashMap<>();
+        for (PlaceRow row : rows) {
+            byId.put(row.id(), row);
+        }
+        List<PlaceRow> ordered = new ArrayList<>();
+        for (UUID id : ids) {
+            PlaceRow row = byId.get(id);
+            if (row != null) {
+                ordered.add(row);
+            }
+        }
+        return ordered;
+    }
+
+    public List<PlaceRow> searchActiveByKeyword(String keyword, Double latitude, Double longitude, int limit) {
+        String normalized = normalizeVietnameseSearchText(keyword);
+        if (normalized.isEmpty()) {
+            return Collections.emptyList();
+        }
+        String[] rawTokens = normalized.split("\\s+");
+        List<String> tokens = new ArrayList<>();
+        for (String tok : rawTokens) {
+            if (!tok.isBlank() && !tokens.contains(tok)) {
+                tokens.add(tok);
+                if (tokens.size() >= 5) {
+                    break;
+                }
+            }
+        }
+        if (tokens.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        boolean hasCoords = latitude != null && longitude != null;
+        String distanceSelect = hasCoords
+                ? "ST_Distance(p.location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography) / 1000.0 AS distance_km"
+                : "NULL::double precision AS distance_km";
+        String unaccentName = "TRANSLATE(LOWER(p.name), '" + VI_ACCENTED + "', '" + VI_PLAIN + "')";
+        String unaccentFull = "TRANSLATE(LOWER(p.name || ' ' || p.address || ' ' || COALESCE(p.district, '') || ' ' || COALESCE(p.province, '')), '"
+                + VI_ACCENTED + "', '" + VI_PLAIN + "')";
         String orderBy = hasCoords
-                ? "CASE WHEN LOWER(p.name) LIKE :prefixPattern ESCAPE '!' THEN 0 ELSE 1 END, distance_km ASC NULLS LAST, p.avg_rating DESC"
-                : "CASE WHEN LOWER(p.name) LIKE :prefixPattern ESCAPE '!' THEN 0 ELSE 1 END, p.avg_rating DESC";
+                ? "CASE WHEN " + unaccentName + " LIKE :prefixPattern ESCAPE '!' THEN 0 ELSE 1 END, distance_km ASC NULLS LAST, p.avg_rating DESC"
+                : "CASE WHEN " + unaccentName + " LIKE :prefixPattern ESCAPE '!' THEN 0 ELSE 1 END, p.avg_rating DESC";
+
+        StringBuilder tokenClauses = new StringBuilder();
+        MapSqlParameterSource params = new MapSqlParameterSource()
+                .addValue("prefixPattern", escapeLike(normalized) + "%")
+                .addValue("limit", limit);
+
+        for (int i = 0; i < tokens.size(); i++) {
+            String paramName = "tok" + i;
+            tokenClauses.append(" AND ").append(unaccentFull).append(" LIKE :").append(paramName).append(" ESCAPE '!'");
+            params.addValue(paramName, "%" + escapeLike(tokens.get(i)) + "%");
+        }
+        if (hasCoords) {
+            params.addValue("lat", latitude);
+            params.addValue("lng", longitude);
+        }
 
         String sql = """
                 SELECT p.id,
@@ -787,31 +889,33 @@ public class PlaceSpatialRepository {
                 FROM places p
                 WHERE p.status = 'ACTIVE'
                   AND (p.external_source IS NOT NULL OR p.created_by IS NOT NULL)
-                  AND (
-                      LOWER(p.name) LIKE :containsPattern ESCAPE '!'
-                      OR LOWER(p.address) LIKE :containsPattern ESCAPE '!'
-                      OR LOWER(COALESCE(p.district, '')) LIKE :containsPattern ESCAPE '!'
-                      OR LOWER(COALESCE(p.province, '')) LIKE :containsPattern ESCAPE '!'
-                  )
+                  %s
                 ORDER BY %s
                 LIMIT :limit
-                """.formatted(distanceSelect, orderBy);
-
-        String escaped = keyword.trim().toLowerCase()
-                .replace("!", "!!")
-                .replace("%", "!%")
-                .replace("_", "!_");
-
-        MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("containsPattern", "%" + escaped + "%")
-                .addValue("prefixPattern", escaped + "%")
-                .addValue("limit", limit);
-        if (hasCoords) {
-            params.addValue("lat", latitude);
-            params.addValue("lng", longitude);
-        }
+                """.formatted(distanceSelect, tokenClauses.toString(), orderBy);
 
         return jdbcTemplate.query(sql, params, placeRowMapper());
+    }
+
+    private static String normalizeVietnameseSearchText(String input) {
+        if (input == null) {
+            return "";
+        }
+        String nfc = java.text.Normalizer.normalize(input.trim(), java.text.Normalizer.Form.NFC);
+        String lower = nfc.toLowerCase(java.util.Locale.ROOT);
+        StringBuilder out = new StringBuilder(lower.length());
+        for (int i = 0; i < lower.length(); i++) {
+            char ch = lower.charAt(i);
+            int idx = VI_ACCENTED.indexOf(ch);
+            out.append(idx >= 0 ? VI_PLAIN.charAt(idx) : ch);
+        }
+        return out.toString().trim();
+    }
+
+    private static String escapeLike(String raw) {
+        return raw.replace("!", "!!")
+                .replace("%", "!%")
+                .replace("_", "!_");
     }
 
     private RowMapper<PlaceRow> placeRowMapper() {

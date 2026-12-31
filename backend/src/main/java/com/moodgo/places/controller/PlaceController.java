@@ -17,6 +17,7 @@ import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -49,10 +50,35 @@ public class PlaceController {
     private final PlaceService placeService;
     private final GooglePlacesProvider googlePlacesProvider;
 
+    @GetMapping("/places/autocomplete")
+    @Operation(summary = "Instant accent-insensitive type-ahead suggestions from PostGIS cache (0 external API credits)")
+    public ResponseEntity<ApiResponse<List<PlaceSummaryResponse>>> autocompletePlaces(
+            @RequestParam
+            @Size(min = 1, max = 100, message = "Từ khóa tìm kiếm tối đa 100 ký tự")
+            String q,
+            @RequestParam(required = false)
+            @DecimalMin(value = "-90.0", message = "Vĩ độ phải nằm trong khoảng -90 đến 90")
+            @DecimalMax(value = "90.0", message = "Vĩ độ phải nằm trong khoảng -90 đến 90")
+            Double lat,
+            @RequestParam(required = false)
+            @DecimalMin(value = "-180.0", message = "Kinh độ phải nằm trong khoảng -180 đến 180")
+            @DecimalMax(value = "180.0", message = "Kinh độ phải nằm trong khoảng -180 đến 180")
+            Double lng,
+            @RequestParam(defaultValue = "8")
+            @Min(value = 1, message = "Giới hạn tối thiểu là 1")
+            @Max(value = 12, message = "Giới hạn tối đa là 12")
+            int limit
+    ) {
+        List<PlaceSummaryResponse> results = placeService.autocompletePlaces(q, lat, lng, limit);
+        return ResponseEntity.ok(ApiResponse.ok("Gợi ý địa điểm thành công", results));
+    }
+
     @GetMapping("/places/search")
     @Operation(summary = "Search places by keyword across Vietnam (Google Places Text Search + PostGIS cache)")
     public ResponseEntity<ApiResponse<List<PlaceSummaryResponse>>> searchPlaces(
-            @RequestParam String q,
+            @RequestParam
+            @Size(min = 1, max = 100, message = "Từ khóa tìm kiếm tối đa 100 ký tự")
+            String q,
             @RequestParam(required = false)
             @DecimalMin(value = "-90.0", message = "Vĩ độ phải nằm trong khoảng -90 đến 90")
             @DecimalMax(value = "90.0", message = "Vĩ độ phải nằm trong khoảng -90 đến 90")

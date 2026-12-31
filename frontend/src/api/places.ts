@@ -337,7 +337,8 @@ export interface SearchPlacesParams {
 }
 
 export async function searchPlacesApi(
-  params: SearchPlacesParams
+  params: SearchPlacesParams,
+  signal?: AbortSignal
 ): Promise<PlaceItem[]> {
   const trimmed = params.q.trim();
   if (!trimmed) {
@@ -355,7 +356,34 @@ export async function searchPlacesApi(
 
   const res = await apiClient.get<ApiResponse<NearbyPlacesResponseData>>(
     '/places/search',
-    { params: queryParams }
+    { params: queryParams, signal }
+  );
+
+  const list = extractPlaceList(res.data.data);
+  return list.map(mapPlaceDtoToPlaceItem);
+}
+
+export async function autocompletePlacesApi(
+  params: {
+    q: string;
+    lat?: number;
+    lng?: number;
+    limit?: number;
+  },
+  signal?: AbortSignal
+): Promise<PlaceItem[]> {
+  const queryParams: Record<string, string | number> = {
+    q: params.q,
+    limit: params.limit ?? 8,
+  };
+  if (params.lat !== undefined && params.lng !== undefined) {
+    queryParams.lat = params.lat;
+    queryParams.lng = params.lng;
+  }
+
+  const res = await apiClient.get<ApiResponse<NearbyPlacesResponseData>>(
+    '/places/autocomplete',
+    { params: queryParams, signal }
   );
 
   const list = extractPlaceList(res.data.data);

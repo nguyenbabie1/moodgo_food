@@ -38,10 +38,14 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Pattern;
@@ -161,7 +165,6 @@ public class PlaceService {
                 .toList();
     }
 
-    @Transactional
     public List<PlaceSummaryResponse> searchPlaces(
             String query,
             Double latitude,
@@ -174,41 +177,94 @@ public class PlaceService {
         }
         String trimmed = query.trim();
         int safeLimit = Math.max(1, Math.min(limit, 20));
-        double safeLat = latitude != null ? latitude : 21.0285;
-        double safeLng = longitude != null ? longitude : 105.8542;
+        boolean hasCoords = latitude != null && longitude != null;
+        double safeLat = hasCoords ? latitude : 21.0285;
+        double safeLng = hasCoords ? longitude : 105.8542;
+        Double queryLat = hasCoords ? latitude : null;
+        Double queryLng = hasCoords ? longitude : null;
         double safeRadiusMeters = Math.max(1000.0, Math.min(radiusKm * 1000.0, 50000.0));
 
         // 1. Try Serper Google Maps (0 VND no-card) -> Google Places -> 0 VND OSM Nominatim
-        boolean syncedExternal = false;
+        Set<UUID> syncedIdSet = new LinkedHashSet<>();
         if (serperMapsProvider != null && serperMapsProvider.isEnabled()) {
             List<ExternalPlaceCandidate> serperResults = serperMapsProvider.searchByText(
                     trimmed, safeLat, safeLng, safeLimit
             );
             for (ExternalPlaceCandidate candidate : serperResults) {
-                placeSpatialRepository.upsertExternalPlace(candidate);
-                syncedExternal = true;
+                placeSpatialRepository.upsertExternalPlaceReturningId(candidate)
+                        .ifPresent(syncedIdSet::add);
             }
         }
-        if (!syncedExternal && googlePlacesProvider != null && googlePlacesProvider.isEnabled()) {
+        if (syncedIdSet.isEmpty() && googlePlacesProvider != null && googlePlacesProvider.isEnabled()) {
             List<ExternalPlaceCandidate> googleResults = googlePlacesProvider.searchByText(
                     trimmed, safeLat, safeLng, safeRadiusMeters, safeLimit
             );
             for (ExternalPlaceCandidate candidate : googleResults) {
-                placeSpatialRepository.upsertExternalPlace(candidate);
-                syncedExternal = true;
+                placeSpatialRepository.upsertExternalPlaceReturningId(candidate)
+                        .ifPresent(syncedIdSet::add);
             }
         }
-        if (!syncedExternal && osmOverpassProvider != null && osmOverpassProvider.isEnabled()) {
+        if (syncedIdSet.isEmpty() && osmOverpassProvider != null && osmOverpassProvider.isEnabled()) {
             List<ExternalPlaceCandidate> osmResults = osmOverpassProvider.searchByText(
                     trimmed, safeLat, safeLng, safeLimit
             );
             for (ExternalPlaceCandidate candidate : osmResults) {
-                placeSpatialRepository.upsertExternalPlace(candidate);
+                placeSpatialRepository.upsertExternalPlaceReturningId(candidate)
+                        .ifPresent(syncedIdSet::add);
             }
         }
 
-        // 2. Query PostGIS for matching places (includes freshly synced Google places + curated & OSM places)
-        List<PlaceRow> rows = placeSpatialRepository.searchActiveByKeyword(trimmed, latitude, longitude, safeLimit);
+        // 2. Always return freshly synced external results first (never dropped by SQL LIKE),
+        //    then merge additional accent-insensitive PostGIS matches up to safeLimit.
+        Map<UUID, PlaceRow> mergedById = new LinkedHashMap<>();
+        if (!syncedIdSet.isEmpty()) {
+            List<PlaceRow> syncedRows = placeSpatialRepository.findActiveByIdsWithCoordinates(
+                    new ArrayList<>(syncedIdSet), queryLat, queryLng
+            );
+            for (PlaceRow row : syncedRows) {
+                mergedById.put(row.id(), row);
+            }
+        }
+        if (mergedById.size() < safeLimit) {
+            List<PlaceRow> dbRows = placeSpatialRepository.searchActiveByKeyword(trimmed, queryLat, queryLng, safeLimit);
+            for (PlaceRow row : dbRows) {
+                mergedById.putIfAbsent(row.id(), row);
+                if (mergedById.size() >= safeLimit) {
+                    break;
+                }
+            }
+        }
+
+        List<PlaceRow> rows = new ArrayList<>(mergedById.values());
+        if (rows.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        ZonedDateTime nowHanoi = ZonedDateTime.now(clock).withZoneSameInstant(HANOI_ZONE);
+        List<UUID> placeIds = rows.stream().map(PlaceRow::id).toList();
+        Map<UUID, List<PlaceTagDto>> tagsByPlaceId = placeSpatialRepository.findTagsByPlaceIds(placeIds);
+
+        return rows.stream()
+                .map(row -> toSummaryResponse(
+                        row,
+                        isOpenAt(row.openHoursJson(), nowHanoi),
+                        tagsByPlaceId.getOrDefault(row.id(), Collections.emptyList())
+                ))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<PlaceSummaryResponse> autocompletePlaces(
+            String query,
+            Double latitude,
+            Double longitude,
+            int limit
+    ) {
+        if (query == null || query.trim().length() < 2) {
+            return Collections.emptyList();
+        }
+        int safeLimit = Math.max(1, Math.min(limit, 12));
+        List<PlaceRow> rows = placeSpatialRepository.searchActiveByKeyword(query.trim(), latitude, longitude, safeLimit);
         if (rows.isEmpty()) {
             return Collections.emptyList();
         }

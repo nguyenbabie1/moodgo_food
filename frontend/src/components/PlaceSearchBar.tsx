@@ -1,8 +1,8 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, m } from 'framer-motion';
-import { ExternalLink, Loader2, MapPin, Search, Star, X } from 'lucide-react';
+import { ArrowUpRight, ExternalLink, Loader2, MapPin, Search, Star, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { PlaceItem, searchPlacesApi } from '../api/places';
+import { autocompletePlacesApi, PlaceItem, searchPlacesApi } from '../api/places';
 import { Coordinates } from '../hooks/useGeolocation';
 import { sanitizeExternalUrl } from '../utils/url';
 
@@ -20,44 +20,132 @@ export function PlaceSearchBar({
   onSelectPlace,
 }: PlaceSearchBarProps) {
   const [query, setQuery] = useState('');
+  const [displayedQuery, setDisplayedQuery] = useState('');
   const [results, setResults] = useState<PlaceItem[]>([]);
-  const [hasSearched, setHasSearched] = useState(false);
+  const [searchMode, setSearchMode] = useState<'idle' | 'suggest' | 'live'>('idle');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const suggestAbortRef = useRef<AbortController | null>(null);
+  const liveAbortRef = useRef<AbortController | null>(null);
+  const coordsRef = useRef(coords);
+  coordsRef.current = coords;
 
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
+  useEffect(() => {
+    return () => {
+      suggestAbortRef.current?.abort();
+      liveAbortRef.current?.abort();
+    };
+  }, []);
+
+  // Instant type-ahead suggestions as user types (0 external API credits)
+  useEffect(() => {
     const trimmed = query.trim();
+    liveAbortRef.current?.abort();
+    if (trimmed.length < 2) {
+      suggestAbortRef.current?.abort();
+      setResults([]);
+      setDisplayedQuery('');
+      setSearchMode('idle');
+      setIsLoading(false);
+      setErrorMessage(null);
+      return;
+    }
+
+    const timer = window.setTimeout(async () => {
+      suggestAbortRef.current?.abort();
+      const controller = new AbortController();
+      suggestAbortRef.current = controller;
+      setIsLoading(true);
+      setErrorMessage(null);
+      setSearchMode('suggest');
+      setDisplayedQuery(trimmed);
+
+      try {
+        const items = await autocompletePlacesApi(
+          {
+            q: trimmed,
+            lat: coordsRef.current.lat,
+            lng: coordsRef.current.lng,
+            limit: 8,
+          },
+          controller.signal
+        );
+        if (!controller.signal.aborted) {
+          setResults(items);
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setResults([]);
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoading(false);
+        }
+      }
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timer);
+      suggestAbortRef.current?.abort();
+    };
+  }, [query]);
+
+  const executeLiveSearch = async (rawQuery: string) => {
+    const trimmed = rawQuery.trim();
     if (trimmed.length < 2) {
       setErrorMessage('Nhập tối thiểu 2 ký tự để tìm kiếm quán.');
       return;
     }
 
+    suggestAbortRef.current?.abort();
+    liveAbortRef.current?.abort();
+    const controller = new AbortController();
+    liveAbortRef.current = controller;
+
     setIsLoading(true);
     setErrorMessage(null);
-    setHasSearched(true);
+    setSearchMode('live');
+    setDisplayedQuery(trimmed);
 
     try {
-      const items = await searchPlacesApi({
-        q: trimmed,
-        lat: coords.lat,
-        lng: coords.lng,
-        radiusKm: 20,
-        limit: 12,
-      });
-      setResults(items);
+      const items = await searchPlacesApi(
+        {
+          q: trimmed,
+          lat: coordsRef.current.lat,
+          lng: coordsRef.current.lng,
+          radiusKm: 25,
+          limit: 20,
+        },
+        controller.signal
+      );
+      if (!controller.signal.aborted) {
+        setResults(items);
+      }
     } catch {
-      setResults([]);
-      setErrorMessage('Không thể tìm kiếm lúc này. Bạn có thể mở trực tiếp trên Google Maps.');
+      if (!controller.signal.aborted) {
+        setResults([]);
+        setErrorMessage('Không thể tìm kiếm lúc này. Bạn có thể mở trực tiếp trên Google Maps.');
+      }
     } finally {
-      setIsLoading(false);
+      if (!controller.signal.aborted) {
+        setIsLoading(false);
+      }
     }
   };
 
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    await executeLiveSearch(query);
+  };
+
   const handleClear = () => {
+    suggestAbortRef.current?.abort();
+    liveAbortRef.current?.abort();
     setQuery('');
+    setDisplayedQuery('');
     setResults([]);
-    setHasSearched(false);
+    setSearchMode('idle');
+    setIsLoading(false);
     setErrorMessage(null);
   };
 
@@ -66,6 +154,8 @@ export function PlaceSearchBar({
       query.trim() || 'quán ăn cà phê ngon'
     )}&center=${coords.lat},${coords.lng}`
   );
+
+  const showPanel = searchMode !== 'idle' || Boolean(errorMessage);
 
   return (
     <div className={compact ? 'w-full' : 'px-5 py-4 sm:px-6'}>
@@ -82,8 +172,8 @@ export function PlaceSearchBar({
             onChange={(e) => setQuery(e.target.value)}
             placeholder={
               locationLabel
-                ? `Tìm quán ăn, cà phê như Google Maps quanh ${locationLabel}...`
-                : 'Tìm quán ăn, cà phê, địa điểm bất kỳ trên Google Maps...'
+                ? `Gõ tên quán, món ăn quanh ${locationLabel}...`
+                : 'Gõ tên quán, món ăn, địa điểm bất kỳ...'
             }
             className="w-full rounded-2xl border border-line-subtle bg-white/10 py-2.5 pl-10 pr-9 text-sm text-ink-primary placeholder:text-ink-muted backdrop-blur-md transition focus:border-brand-strong focus:bg-white/15 focus:outline-none"
           />
@@ -102,10 +192,10 @@ export function PlaceSearchBar({
         <m.button
           type="submit"
           whileTap={{ scale: 0.96 }}
-          disabled={isLoading}
+          disabled={isLoading && searchMode === 'live'}
           className="btn-glass-accent inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-2xl px-4 text-xs font-semibold sm:text-sm disabled:opacity-60"
         >
-          {isLoading ? (
+          {isLoading && searchMode === 'live' ? (
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
           ) : (
             <Search className="h-4 w-4" aria-hidden="true" />
@@ -115,21 +205,35 @@ export function PlaceSearchBar({
       </form>
 
       <AnimatePresence>
-        {(hasSearched || errorMessage) && (
+        {showPanel && (
           <m.div
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -6 }}
             transition={{ duration: 0.2 }}
-            className="mt-3 rounded-2xl border border-white/15 bg-slate-950/75 p-3 text-white shadow-xl backdrop-blur-xl"
+            className="mt-3 rounded-2xl border border-white/15 bg-slate-950/80 p-3 text-white shadow-xl backdrop-blur-xl"
           >
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1">
               <span className="text-xs font-medium text-white/75">
                 {isLoading
-                  ? 'Đang tìm kiếm quán trực tiếp...'
-                  : `Tìm thấy ${results.length} địa điểm cho "${query.trim()}"`}
+                  ? searchMode === 'live'
+                    ? 'Đang tìm kiếm trực tiếp trên Google Maps...'
+                    : 'Đang gợi ý nhanh...'
+                  : searchMode === 'suggest'
+                    ? `Gợi ý nhanh (${results.length}) cho "${displayedQuery || query.trim()}"`
+                    : `Tìm thấy ${results.length} địa điểm cho "${displayedQuery || query.trim()}"`}
               </span>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {searchMode === 'suggest' && query.trim().length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() => void executeLiveSearch(query)}
+                    className="inline-flex items-center gap-1 rounded-full border border-sky-400/40 bg-sky-500/20 px-2.5 py-1 text-[11px] font-semibold text-sky-200 transition hover:bg-sky-500/30"
+                  >
+                    <Search className="h-3 w-3" />
+                    <span>Tìm đầy đủ từ Google Maps</span>
+                  </button>
+                )}
                 {directGoogleMapsSearchUrl && (
                   <a
                     href={directGoogleMapsSearchUrl}
@@ -137,7 +241,7 @@ export function PlaceSearchBar({
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1 rounded-full border border-amber-300/35 bg-amber-400/15 px-2.5 py-1 text-[11px] font-medium text-amber-200 transition hover:bg-amber-400/25"
                   >
-                    <span>Mở trên Google Maps</span>
+                    <span>Mở Google Maps</span>
                     <ExternalLink className="h-3 w-3" />
                   </a>
                 )}
@@ -156,15 +260,33 @@ export function PlaceSearchBar({
             )}
 
             {!isLoading && results.length === 0 && !errorMessage && (
-              <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-4 text-center text-xs text-white/70">
-                Chưa thấy quán khớp trong bộ nhớ cục bộ. Bấm{' '}
-                <strong className="text-amber-200">Mở trên Google Maps</strong> ở góc trên để xem ngay kết quả trực tiếp!
+              <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-4 text-center text-xs text-white/75">
+                {searchMode === 'suggest' ? (
+                  <div className="space-y-2.5">
+                    <p>
+                      Chưa có gợi ý sẵn cho <strong className="text-white">"{query.trim()}"</strong>.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void executeLiveSearch(query)}
+                      className="btn-glass-accent inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold"
+                    >
+                      <Search className="h-3.5 w-3.5" />
+                      <span>Tìm trực tiếp từ Google Maps ngay</span>
+                    </button>
+                  </div>
+                ) : (
+                  <p>
+                    Không tìm thấy kết quả phù hợp. Bấm{' '}
+                    <strong className="text-amber-200">Mở Google Maps</strong> ở góc trên để xem trực tiếp!
+                  </p>
+                )}
               </div>
             )}
 
             {results.length > 0 && (
               <div
-                className={`grid max-h-[340px] gap-2.5 overflow-y-auto overflow-x-hidden pr-1 ${
+                className={`grid max-h-[360px] gap-2.5 overflow-y-auto overflow-x-hidden pr-1 ${
                   compact ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2'
                 }`}
               >
@@ -175,21 +297,29 @@ export function PlaceSearchBar({
                       key={place.id}
                       className="group flex min-w-0 gap-3 overflow-hidden rounded-2xl border border-white/10 bg-white/5 p-2.5 transition hover:border-amber-300/40 hover:bg-white/10"
                     >
-                      <img
-                        src={place.imageUrl}
-                        alt={place.name}
-                        loading="lazy"
-                        decoding="async"
-                        className={`shrink-0 rounded-xl bg-slate-800 object-cover ${
-                          compact ? 'h-16 w-16' : 'h-20 w-20'
-                        }`}
-                      />
+                      <Link
+                        to={`/places/${place.id}`}
+                        className="shrink-0 overflow-hidden rounded-xl"
+                      >
+                        <img
+                          src={place.imageUrl}
+                          alt={place.name}
+                          loading="lazy"
+                          decoding="async"
+                          className={`rounded-xl bg-slate-800 object-cover transition-transform duration-300 group-hover:scale-105 ${
+                            compact ? 'h-16 w-16' : 'h-20 w-20'
+                          }`}
+                        />
+                      </Link>
                       <div className="flex min-w-0 flex-1 flex-col justify-between">
                         <div className="min-w-0">
                           <div className="flex items-start justify-between gap-2">
-                            <h3 className="line-clamp-1 text-sm font-semibold text-white">
+                            <Link
+                              to={`/places/${place.id}`}
+                              className="line-clamp-1 text-sm font-semibold text-white transition hover:text-sky-300"
+                            >
                               {place.name}
-                            </h3>
+                            </Link>
                             <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-medium text-amber-300">
                               <Star className="h-3 w-3 fill-amber-300" />
                               {place.rating.toFixed(1)}
@@ -207,7 +337,15 @@ export function PlaceSearchBar({
                         </div>
 
                         <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                          {onSelectPlace ? (
+                          <Link
+                            to={`/places/${place.id}`}
+                            className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-sky-400/40 bg-sky-500/20 px-2.5 py-1 text-[11px] font-semibold text-sky-200 transition hover:bg-sky-500/30"
+                          >
+                            <span>Xem chi tiết</span>
+                            <ArrowUpRight className="h-3 w-3 shrink-0" />
+                          </Link>
+
+                          {onSelectPlace && (
                             <button
                               type="button"
                               onClick={() => onSelectPlace(place)}
@@ -215,13 +353,6 @@ export function PlaceSearchBar({
                             >
                               Xem bản đồ
                             </button>
-                          ) : (
-                            <Link
-                              to={`/places/${place.id}`}
-                              className="whitespace-nowrap rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-white/20"
-                            >
-                              Chi tiết
-                            </Link>
                           )}
 
                           {safeMapsUrl && (
