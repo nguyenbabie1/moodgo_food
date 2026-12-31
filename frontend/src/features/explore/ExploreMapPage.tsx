@@ -140,12 +140,10 @@ export function ExploreMapPage() {
                 />
                 <span className="truncate">Khám phá bản đồ vệ tinh</span>
               </h1>
-              <p className="mt-0.5 truncate font-mono text-[11px] text-ink-muted tabular-nums">
+              <p className="mt-0.5 truncate text-[11px] text-ink-muted">
                 {geolocation.source === 'gps'
-                  ? 'GPS thực tế'
-                  : 'Trung tâm Hà Nội (Mặc định)'}{' '}
-                · {geolocation.coords.lat.toFixed(4)},{' '}
-                {geolocation.coords.lng.toFixed(4)}
+                  ? 'Vị trí thực tế'
+                  : 'Trung tâm Hà Nội (Mặc định)'}
               </p>
             </div>
 

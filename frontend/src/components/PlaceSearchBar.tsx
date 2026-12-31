@@ -188,6 +188,14 @@ export function PlaceSearchBar({
 
   const showPanel = searchMode !== 'idle' || Boolean(errorMessage);
 
+  const cleanLocationLabel =
+    locationLabel &&
+    !/\d+\.\d+/.test(locationLabel) &&
+    !/^gps\b/i.test(locationLabel.trim()) &&
+    !/^vị trí hiện tại$/i.test(locationLabel.trim())
+      ? locationLabel.trim()
+      : null;
+
   return (
     <div className={compact ? 'w-full' : 'px-5 py-4 sm:px-6'}>
       <form onSubmit={handleSubmit} className="relative flex items-center gap-2">
@@ -202,9 +210,9 @@ export function PlaceSearchBar({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={
-              locationLabel
-                ? `Gõ tên quán, món ăn quanh ${locationLabel}...`
-                : 'Gõ tên quán, món ăn, địa điểm bất kỳ...'
+              cleanLocationLabel
+                ? `Gõ tên quán, món ăn quanh ${cleanLocationLabel}...`
+                : 'Gõ tên quán, món ăn, địa điểm quanh bạn...'
             }
             className="w-full rounded-2xl border border-line-subtle bg-white/10 py-2.5 pl-10 pr-9 text-sm text-ink-primary placeholder:text-ink-muted backdrop-blur-md transition focus:border-brand-strong focus:bg-white/15 focus:outline-none"
           />
@@ -240,8 +248,8 @@ export function PlaceSearchBar({
           <m.div
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.2 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             className="mt-3 rounded-2xl border border-white/15 bg-slate-950/80 p-3 text-white shadow-xl backdrop-blur-xl"
           >
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2 px-1">

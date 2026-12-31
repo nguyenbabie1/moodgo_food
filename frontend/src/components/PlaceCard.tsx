@@ -9,17 +9,18 @@ import {
   Place,
 } from '../data/samplePlaces';
 import { sanitizeExternalUrl } from '../utils/url';
+import { preloadRoute } from '../utils/routePreload';
 
 export const placeCardVariants: Variants = {
   hidden: {
     opacity: 0,
-    y: 12,
+    y: 10,
   },
   visible: {
     opacity: 1,
     y: 0,
     transition: {
-      duration: 0.42,
+      duration: 0.28,
       ease: [0.22, 1, 0.36, 1],
     },
   },
@@ -53,9 +54,10 @@ export function PlaceCard({
     <m.article
       variants={placeCardVariants}
       whileHover={{ y: -2 }}
-      transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
       onClick={() => onSelect?.(place.id)}
-      className={`group overflow-hidden rounded-2xl border bg-surface text-ink-primary shadow-mg-card backdrop-blur-2xl transition-all duration-300 hover:border-line-strong hover:shadow-mg-float ${
+      onMouseEnter={() => preloadRoute('/places')}
+      className={`group overflow-hidden rounded-2xl border bg-surface text-ink-primary shadow-mg-card backdrop-blur-2xl transition-[border-color,box-shadow] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-line-strong hover:shadow-mg-float ${
         isSelected
           ? 'border-[var(--brand-primary)]/60 ring-1 ring-[var(--brand-primary)]/35'
           : 'border-line-subtle'

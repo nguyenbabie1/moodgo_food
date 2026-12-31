@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { lazy, Suspense } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   AnimatePresence,
@@ -59,29 +59,9 @@ function RouteLoadingFallback() {
   );
 }
 
-function getRouteIndex(pathname: string): number {
-  if (pathname === '/') return 0;
-  if (pathname === '/explore') return 1;
-  if (pathname.startsWith('/places')) return 2;
-  if (pathname === '/day-planner' || pathname.startsWith('/plans')) return 3;
-  if (pathname.startsWith('/admin')) return 4;
-  if (pathname === '/profile') return 5;
-  if (pathname === '/login') return 6;
-  if (pathname === '/register') return 7;
-  return 0;
-}
-
 function AnimatedRoutes() {
   const location = useLocation();
   const prefersReducedMotion = useReducedMotion();
-  const prevIndexRef = useRef(getRouteIndex(location.pathname));
-  const currentIndex = getRouteIndex(location.pathname);
-  const direction = currentIndex >= prevIndexRef.current ? 1 : -1;
-
-  useEffect(() => {
-    prevIndexRef.current = currentIndex;
-    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
-  }, [currentIndex, location.pathname]);
 
   return (
     <>
@@ -89,38 +69,46 @@ function AnimatedRoutes() {
         <m.div
           key={`progress-${location.pathname}`}
           aria-hidden="true"
-          initial={{ scaleX: 0, opacity: 0.95 }}
+          initial={{ scaleX: 0, opacity: 0.9 }}
           animate={{ scaleX: 1, opacity: 0 }}
-          transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
           className="pointer-events-none fixed inset-x-0 top-16 z-40 h-[2px] origin-left bg-gradient-to-r from-white/30 via-white to-amber-300/90"
         />
       )}
 
-      <AnimatePresence mode="popLayout" initial={false} custom={direction}>
+      <AnimatePresence
+        mode="wait"
+        initial={false}
+        onExitComplete={() => {
+          window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+        }}
+      >
         <m.div
           key={location.pathname}
-          custom={direction}
           initial={
             prefersReducedMotion
               ? { opacity: 0 }
-              : { opacity: 0, x: direction * 44, scale: 0.988 }
+              : { opacity: 0, y: 8 }
           }
           animate={
             prefersReducedMotion
               ? { opacity: 1 }
-              : { opacity: 1, x: 0, scale: 1 }
+              : {
+                  opacity: 1,
+                  y: 0,
+                  transition: { duration: 0.24, ease: [0.22, 1, 0.36, 1] },
+                }
           }
           exit={
             prefersReducedMotion
-              ? { opacity: 0 }
-              : { opacity: 0, x: -direction * 32, scale: 0.992 }
+              ? { opacity: 0, transition: { duration: 0.1 } }
+              : {
+                  opacity: 0,
+                  y: -4,
+                  transition: { duration: 0.14, ease: [0.4, 0, 1, 1] },
+                }
           }
-          transition={
-            prefersReducedMotion
-              ? { duration: 0.14, ease: 'easeOut' }
-              : { duration: 0.34, ease: [0.22, 1, 0.36, 1] }
-          }
-          className="w-full will-change-transform"
+          className="w-full"
         >
           <Suspense fallback={<RouteLoadingFallback />}>
             <Routes location={location}>

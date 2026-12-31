@@ -331,12 +331,17 @@ export function WeatherBanner({ geo }: WeatherBannerProps) {
 
   const [isLocationModalOpen, setIsLocationModalOpen] = useState(false);
 
+  const cleanGeoLabel =
+    geo.locationLabel &&
+    !/\d+\.\d+/.test(geo.locationLabel) &&
+    !/^gps\b/i.test(geo.locationLabel.trim())
+      ? geo.locationLabel.trim()
+      : 'Vị trí hiện tại';
+
   const locationLabel =
     geo.source === 'gps'
-      ? `${geo.locationLabel} (GPS)`
-      : geo.source === 'manual'
-        ? geo.locationLabel
-        : `${geo.locationLabel}`;
+      ? `${cleanGeoLabel} (GPS)`
+      : cleanGeoLabel;
 
   return (
     <section

@@ -571,10 +571,7 @@ export function DayPlannerPage() {
               }`}
             />
             <span className="font-medium text-ink-primary">
-              {geolocation.source === 'gps' ? 'GPS thực tế' : 'Trung tâm Hà Nội'}
-            </span>
-            <span className="hidden font-mono text-[11px] text-ink-muted tabular-nums sm:inline">
-              ({geolocation.coords.lat.toFixed(3)}, {geolocation.coords.lng.toFixed(3)})
+              {geolocation.source === 'gps' ? 'Vị trí thực tế' : 'Trung tâm Hà Nội'}
             </span>
           </div>
           <m.button

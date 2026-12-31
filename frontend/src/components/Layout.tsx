@@ -18,6 +18,7 @@ import { useWeatherTheme } from '../context/WeatherThemeContext';
 import { AmbientSceneBackdrop } from './AmbientSceneBackdrop';
 import { UserAvatar } from './UserAvatar';
 import { WeatherSkyToggle } from './WeatherSkyToggle';
+import { preloadRoute } from '../utils/routePreload';
 
 interface LayoutProps {
   children: ReactNode;
@@ -109,7 +110,7 @@ export function Layout({ children }: LayoutProps) {
           }`}
         />
         <div
-          className={`absolute inset-0 scale-110 bg-cover bg-center blur-3xl saturate-125 transition-all duration-500 ${
+          className={`absolute inset-0 scale-110 bg-cover bg-center blur-3xl saturate-125 transition-opacity duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
             isExplorePage || isAuthPage ? 'opacity-40' : 'opacity-[0.28]'
           }`}
           style={{ backgroundImage: themeBgImageUrl }}
@@ -175,10 +176,12 @@ export function Layout({ children }: LayoutProps) {
               if (tab.ready && tab.to) {
                 const active = isTabActive(tab.id);
                 return (
-                  <m.div key={tab.id} whileTap={{ scale: 0.95 }} className="relative shrink-0">
+                  <div key={tab.id} className="relative shrink-0">
                     <NavLink
                       to={tab.to}
-                      className={`relative inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 text-sm font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
+                      onMouseEnter={() => preloadRoute(tab.to)}
+                      onFocus={() => preloadRoute(tab.to)}
+                      className={`relative inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 text-sm font-semibold transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ${
                         active
                           ? 'text-white'
                           : 'text-white/80 hover:bg-white/10 hover:text-white'
@@ -187,14 +190,14 @@ export function Layout({ children }: LayoutProps) {
                       {active && (
                         <m.span
                           layoutId="header-nav-active-pill"
-                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                          transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                           className="absolute inset-0 -z-10 rounded-xl border border-white/25 bg-white/20 shadow-[inset_0_1px_0_rgba(255,255,255,0.3)] backdrop-blur-md"
                         />
                       )}
                       <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                       <span>{tab.label}</span>
                     </NavLink>
-                  </m.div>
+                  </div>
                 );
               }
               return (

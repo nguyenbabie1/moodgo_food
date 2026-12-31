@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { m, Variants } from 'framer-motion';
+import { AnimatePresence, m, Variants } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -61,7 +61,7 @@ const FEED_CONTAINER_VARIANTS: Variants = {
   hidden: {},
   visible: {
     transition: {
-      staggerChildren: 0.055,
+      staggerChildren: 0.032,
     },
   },
 };
@@ -285,7 +285,13 @@ export function HomePage() {
         className="w-full space-y-8 px-4 py-8 sm:px-6 lg:px-10"
       >
         {/* UNIFIED EDITORIAL FROSTED GLASS CONTROL DOCK */}
-        <div className="divide-y divide-white/10 overflow-hidden rounded-3xl border border-line-subtle bg-surface text-ink-primary shadow-mg-card backdrop-blur-2xl">
+        <m.div
+          initial={{ opacity: 0, y: 12 }}
+          whileInView={{ opacity: 1, y: 0 }}
+          viewport={{ once: true, amount: 0.08 }}
+          transition={{ duration: 0.38, ease: [0.22, 1, 0.36, 1] }}
+          className="divide-y divide-white/10 overflow-hidden rounded-3xl border border-line-subtle bg-surface text-ink-primary shadow-mg-card backdrop-blur-2xl"
+        >
           {/* Section A: Live Weather & GPS Context */}
           <WeatherBanner geo={geolocation} />
 
@@ -331,15 +337,14 @@ export function HomePage() {
                   {RADIUS_OPTIONS.map((km) => {
                     const isSelected = radiusKm === km;
                     return (
-                      <m.button
+                      <button
                         key={km}
                         type="button"
                         role="radio"
                         aria-checked={isSelected}
                         disabled={isQuickPickOpen}
-                        whileTap={isQuickPickOpen ? undefined : { scale: 0.95 }}
                         onClick={() => handleChangeRadius(km)}
-                        className={`relative min-h-[34px] rounded-full px-3 font-mono text-xs tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                        className={`relative min-h-[34px] rounded-full px-3 font-mono text-xs tabular-nums transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-50 ${
                           isSelected
                             ? 'font-semibold text-brand-strong'
                             : 'btn-glass-light font-medium text-ink-secondary hover:text-ink-primary'
@@ -348,12 +353,12 @@ export function HomePage() {
                         {isSelected && (
                           <m.span
                             layoutId="home-radius-pill"
-                            transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                             className="btn-glass-accent absolute inset-0 -z-10 rounded-full"
                           />
                         )}
                         <span className="relative z-10">{km} km</span>
-                      </m.button>
+                      </button>
                     );
                   })}
                 </div>
@@ -371,14 +376,13 @@ export function HomePage() {
               {CATEGORY_TABS.map((tab) => {
                 const active = selectedCategory === tab.id;
                 return (
-                  <m.button
+                  <button
                     key={tab.id}
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    whileTap={{ scale: 0.95 }}
                     onClick={() => handleChangeCategory(tab.id)}
-                    className={`relative min-h-[38px] rounded-full px-4 text-xs transition-colors sm:text-[13px] ${
+                    className={`relative min-h-[38px] rounded-full px-4 text-xs transition-colors duration-200 sm:text-[13px] ${
                       active
                         ? 'font-semibold text-brand-strong'
                         : 'btn-glass-light font-medium text-ink-secondary hover:text-ink-primary'
@@ -387,12 +391,12 @@ export function HomePage() {
                     {active && (
                       <m.span
                         layoutId="home-category-pill"
-                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                         className="btn-glass-accent absolute inset-0 -z-10 rounded-full"
                       />
                     )}
                     <span className="relative z-10">{tab.label}</span>
-                  </m.button>
+                  </button>
                 );
               })}
             </div>
@@ -429,23 +433,37 @@ export function HomePage() {
               </m.button>
             </div>
           </div>
-        </div>
+        </m.div>
 
       {/* 5. RECOMMENDED PLACE CARDS (3 columns XL / 2 columns Tablet / 1 column Mobile) */}
       <section aria-label="Danh sách địa điểm gợi ý" className="space-y-5">
+        <AnimatePresence mode="wait" initial={false}>
         {recommendationsQuery.isLoading ? (
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3">
+          <m.div
+            key="results-loading"
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className="grid grid-cols-1 gap-6 md:grid-cols-2 xl:grid-cols-3"
+          >
             <PlaceCardSkeleton />
             <PlaceCardSkeleton />
             <PlaceCardSkeleton />
             <PlaceCardSkeleton />
             <PlaceCardSkeleton />
             <PlaceCardSkeleton />
-          </div>
+          </m.div>
         ) : visibleItems.length > 0 ? (
-          <div className="space-y-6">
+          <m.div
+            key={`results-grid-${selectedCategory}-${selectedMood ?? 'all'}-${radiusKm}-${isLiveData ? 'live' : 'offline'}`}
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className="space-y-6"
+          >
             <m.div
-              key={`${selectedCategory}-${selectedMood ?? 'all'}-${radiusKm}-${isLiveData ? 'live' : 'offline'}`}
               variants={FEED_CONTAINER_VARIANTS}
               initial="hidden"
               animate="visible"
@@ -494,10 +512,17 @@ export function HomePage() {
                 <ArrowRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
               </Link>
             </div>
-          </div>
+          </m.div>
         ) : (
           /* Smart Google Maps Fallback Card */
-          <div className="rounded-3xl border border-line-subtle bg-surface p-7 text-center text-ink-primary shadow-mg-card backdrop-blur-2xl">
+          <m.div
+            key={`results-empty-${selectedCategory}-${selectedMood ?? 'all'}-${radiusKm}`}
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className="rounded-3xl border border-line-subtle bg-surface p-7 text-center text-ink-primary shadow-mg-card backdrop-blur-2xl"
+          >
             <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-white/15 bg-white/10 text-brand-strong">
               {apiFallback ? (
                 <Compass className="h-5 w-5" strokeWidth={1.5} aria-hidden="true" />
@@ -563,8 +588,9 @@ export function HomePage() {
                   </a>
                 )}
             </div>
-          </div>
+          </m.div>
         )}
+        </AnimatePresence>
       </section>
       </div>
 

@@ -132,9 +132,7 @@ export function useGeolocation(): GeolocationState {
         setSource('gps');
         setIsLocating(false);
         setAccuracyMeters(Math.round(position.coords.accuracy));
-        setLocationLabel(
-          `GPS (${nextCoords.lat.toFixed(3)}, ${nextCoords.lng.toFixed(3)})`
-        );
+        setLocationLabel('Vị trí hiện tại');
         setStatusMessage('Đã định vị thành công theo GPS thiết bị.');
         void resolveLabelAsync(nextCoords.lat, nextCoords.lng, 'gps');
       },

@@ -131,7 +131,7 @@ function GpsMapView({
   showHeader,
   showLegend,
 }: GpsMapViewProps) {
-  const { coords, source, isLocating, accuracyMeters, relocate } = geo;
+  const { coords, source, isLocating, relocate } = geo;
   const [internalMapMode, setInternalMapMode] = useState<MapMode>(defaultMapMode);
 
   const activeMapMode = controlledMapMode ?? internalMapMode;
@@ -183,12 +183,8 @@ function GpsMapView({
               <p className="truncate font-heading text-sm font-bold text-ink-primary">
                 Bản đồ Hà Nội ({places.length} địa điểm)
               </p>
-              <p className="truncate font-mono text-[11px] text-ink-muted tabular-nums">
-                {source === 'gps' ? 'GPS thực tế' : 'Mặc định Hà Nội'} ·{' '}
-                {coords.lat.toFixed(4)}, {coords.lng.toFixed(4)}
-                {accuracyMeters !== null && source === 'gps'
-                  ? ` (±${accuracyMeters}m)`
-                  : ''}
+              <p className="truncate text-[11px] text-ink-muted">
+                {source === 'gps' ? 'Vị trí thực tế' : 'Mặc định Hà Nội'}
               </p>
             </div>
           </div>
