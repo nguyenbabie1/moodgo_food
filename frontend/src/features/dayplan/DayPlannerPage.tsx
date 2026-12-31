@@ -23,11 +23,13 @@ import {
   RefreshCw,
   Route,
   Save,
+  Search,
   Share2,
   ShieldCheck,
   Smile,
   Sparkles,
   Star,
+  TableProperties,
   Trash2,
   Users,
   Wallet,
@@ -52,14 +54,18 @@ import {
   swapDayPlanPreviewApi,
   swapSavedDayPlanItemApi,
   TIME_SLOT_META,
+  TimeSlot,
 } from '../../api/dayPlans';
+import { PlaceItem } from '../../api/places';
 import { DayPlanRouteMap } from '../../components/DayPlanRouteMap';
+import { PlaceSearchBar } from '../../components/PlaceSearchBar';
 import { SPRING_PILL } from '../../components/PageTransition';
 import { useAuth } from '../../context/AuthContext';
 import {
   CATEGORY_META,
   formatShortVnd,
   formatVnd,
+  getEstimatedPerPerson,
   getFallbackPlaceImage,
 } from '../../data/samplePlaces';
 import { useGeolocation } from '../../hooks/useGeolocation';
@@ -494,6 +500,128 @@ export function DayPlannerPage() {
     }
   };
 
+  const [copiedSummary, setCopiedSummary] = useState(false);
+
+  const handleAddSearchedPlace = useCallback(
+    (place: PlaceItem) => {
+      const slotSequence: TimeSlot[] = ['MORNING', 'LUNCH', 'AFTERNOON', 'EVENING'];
+      const estimatedCost = getEstimatedPerPerson(place.price);
+      const existingItems = activePlan?.items ?? [];
+
+      if (existingItems.some((item) => item.place.id === place.id)) {
+        showToast('error', `"${place.name}" đã có trong lịch trình rồi.`);
+        return;
+      }
+
+      const nextOrder = existingItems.length + 1;
+      const nextSlot = slotSequence[(nextOrder - 1) % slotSequence.length];
+      const newItem: DayPlanItem = {
+        slotOrder: nextOrder,
+        timeSlot: nextSlot,
+        slotLabel: TIME_SLOT_META[nextSlot].label,
+        place: {
+          id: place.id,
+          name: place.name,
+          category: place.category,
+          latitude: place.lat,
+          longitude: place.lng,
+          address: place.address,
+          district: place.district,
+          coverImageUrl: place.imageUrl,
+          avgRating: place.rating,
+          reviewCount: place.reviewCount,
+          googleMapsUrl: place.googleMapsUrl,
+          openHoursLabel: place.openHours,
+          entranceFee: place.price.entranceFee,
+          parkingFee: place.price.parkingFeeMin,
+        },
+        estimatedCost,
+        reason: 'Thêm thủ công từ tìm kiếm',
+      };
+
+      const nextItems = [...existingItems, newItem];
+      const planBudget = activePlan?.totalBudget ?? totalBudget;
+      const metrics = recalculateDayPlanMetrics(nextItems, planBudget);
+
+      setActivePlan((prev) => ({
+        id: prev?.id ?? null,
+        shareSlug: prev?.shareSlug ?? null,
+        title: prev?.title ?? buildDefaultTitle(nextItems.length, selectedMood),
+        totalBudget: planBudget,
+        weatherContext: prev?.weatherContext ?? null,
+        mood: prev?.mood ?? selectedMood,
+        ...metrics,
+      }));
+      setSelectedSlotOrder(nextOrder);
+      showToast('success', `Đã thêm "${place.name}" vào lịch trình!`);
+    },
+    [activePlan, selectedMood, showToast, totalBudget]
+  );
+
+  const handleRemoveStopFromTable = useCallback(
+    (slotOrder: number) => {
+      if (!activePlan || activePlan.items.length <= 1) {
+        showToast('error', 'Lịch trình cần có ít nhất 1 chặng.');
+        return;
+      }
+      const remaining = activePlan.items
+        .filter((item) => item.slotOrder !== slotOrder)
+        .map((item, idx) => ({ ...item, slotOrder: idx + 1 }));
+      const metrics = recalculateDayPlanMetrics(remaining, activePlan.totalBudget);
+      setActivePlan((prev) => (prev ? { ...prev, ...metrics } : prev));
+      setSelectedSlotOrder(1);
+    },
+    [activePlan, showToast]
+  );
+
+  const fullRouteGoogleMapsUrl = useMemo(() => {
+    if (!activePlan || activePlan.items.length === 0) {
+      return null;
+    }
+    const validItems = activePlan.items.filter(
+      (i) => Number.isFinite(i.place.latitude) && Number.isFinite(i.place.longitude)
+    );
+    if (validItems.length === 0) {
+      return null;
+    }
+    if (validItems.length === 1) {
+      return sanitizeExternalUrl(resolveDayPlanGoogleMapsUrl(validItems[0].place));
+    }
+    const origin = `${validItems[0].place.latitude},${validItems[0].place.longitude}`;
+    const destination = `${validItems[validItems.length - 1].place.latitude},${validItems[validItems.length - 1].place.longitude}`;
+    const waypoints = validItems
+      .slice(1, -1)
+      .map((i) => `${i.place.latitude},${i.place.longitude}`)
+      .join('|');
+    const url = waypoints
+      ? `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}&waypoints=${encodeURIComponent(waypoints)}`
+      : `https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(origin)}&destination=${encodeURIComponent(destination)}`;
+    return sanitizeExternalUrl(url);
+  }, [activePlan]);
+
+  const handleCopySummaryTable = useCallback(async () => {
+    if (!activePlan || activePlan.items.length === 0) {
+      return;
+    }
+    const lines = [
+      `LỊCH TRÌNH MOODGO (${activePlan.items.length} chặng)`,
+      ...activePlan.items.map((item) => {
+        const slot = TIME_SLOT_META[item.timeSlot];
+        const mapsUrl = sanitizeExternalUrl(resolveDayPlanGoogleMapsUrl(item.place)) ?? '';
+        return `${item.slotOrder}. [${slot.shortLabel} ${slot.timeRange}] ${item.place.name} — ${formatVnd(item.estimatedCost)}/người\n   Địa chỉ: ${item.place.address}${mapsUrl ? `\n   Google Maps: ${mapsUrl}` : ''}`;
+      }),
+      `Tổng dự kiến: ${formatVnd(activePlan.estimatedTotal)}/người (Ngân sách: ${formatVnd(activePlan.totalBudget)})`,
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopiedSummary(true);
+      showToast('success', 'Đã sao chép bảng thống kê lịch trình!');
+      window.setTimeout(() => setCopiedSummary(false), 2200);
+    } catch {
+      showToast('error', 'Không thể sao chép tự động trên trình duyệt này.');
+    }
+  }, [activePlan, showToast]);
+
   const budgetPercent = useMemo(
     () =>
       Math.min(
@@ -596,6 +724,24 @@ export function DayPlannerPage() {
         aria-label="Bảng tùy chỉnh tạo lịch trình"
         className="divide-y divide-white/10 overflow-hidden rounded-3xl border border-line-subtle bg-surface text-ink-primary shadow-mg-card backdrop-blur-2xl"
       >
+        {/* Direct Search Bar for Adding Places into Itinerary */}
+        <div className="bg-white/[0.02]">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-5 pt-4 sm:px-6">
+            <span className="inline-flex items-center gap-1.5 font-heading text-xs font-semibold uppercase tracking-[0.08em] text-ink-muted">
+              <Search className="h-3.5 w-3.5 text-brand-strong" aria-hidden="true" />
+              <span>Tìm &amp; thêm quán vào lịch trình</span>
+            </span>
+            <span className="text-[11px] text-ink-muted">
+              Gõ tên quán để gợi ý nhanh hoặc tìm trực tiếp từ Google Maps
+            </span>
+          </div>
+          <PlaceSearchBar
+            coords={geolocation.coords}
+            locationLabel={geolocation.locationLabel}
+            onSelectPlace={handleAddSearchedPlace}
+            selectActionLabel="+ Thêm vào lịch trình"
+          />
+        </div>
         <div className="grid grid-cols-1 divide-y divide-white/10 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
           {/* Left: Budget + Stops Count */}
           <div className="space-y-5 p-5 sm:p-6 lg:col-span-6">
@@ -1321,6 +1467,193 @@ export function DayPlannerPage() {
               />
             </div>
           </div>
+
+          {/* 2B. SUMMARY STATISTICS TABLE (Place Name, Price, Address & Google Maps Link) */}
+          <section
+            aria-label="Bảng thống kê lịch trình và chi phí"
+            className="overflow-hidden rounded-3xl border border-line-subtle bg-surface shadow-mg-card backdrop-blur-2xl"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-5 py-4 sm:px-6">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-line-subtle bg-white/[0.06] text-brand-strong">
+                  <TableProperties className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <div>
+                  <h2 className="font-heading text-base font-bold text-ink-primary">
+                    Bảng thống kê lịch trình
+                  </h2>
+                  <p className="text-xs text-ink-muted">
+                    Tổng hợp tên quán, chi phí dự kiến và đường dẫn Google Maps từng chặng
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopySummaryTable()}
+                  className="btn-glass-light inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold text-ink-primary"
+                >
+                  {copiedSummary ? (
+                    <Check className="h-3.5 w-3.5 text-status-verified" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5 text-brand-strong" aria-hidden="true" />
+                  )}
+                  <span>{copiedSummary ? 'Đã sao chép' : 'Copy bảng thống kê'}</span>
+                </button>
+
+                {fullRouteGoogleMapsUrl && (
+                  <a
+                    href={fullRouteGoogleMapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn-glass-accent inline-flex min-h-[36px] items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold"
+                  >
+                    <Navigation className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Mở lộ trình Google Maps</span>
+                    <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                )}
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table
+                aria-label="Bảng thống kê các chặng trong lịch trình"
+                className="w-full min-w-[680px] border-collapse text-left text-xs sm:text-sm"
+              >
+                <thead>
+                  <tr className="border-b border-white/10 bg-white/[0.03] text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                    <th scope="col" className="px-4 py-3 sm:px-6">Chặng / Giờ</th>
+                    <th scope="col" className="px-4 py-3">Tên quán</th>
+                    <th scope="col" className="px-4 py-3">Địa chỉ &amp; Google Maps</th>
+                    <th scope="col" className="px-4 py-3 text-right">Giá / người</th>
+                    {activePlan.items.length > 1 && (
+                      <th scope="col" className="px-4 py-3 text-right sm:px-6">Thao tác</th>
+                    )}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/10">
+                  {activePlan.items.map((item) => {
+                    const slotMeta = TIME_SLOT_META[item.timeSlot];
+                    const categoryMeta =
+                      CATEGORY_META[item.place.category] ?? CATEGORY_META.FOOD;
+                    const safeMapsUrl = sanitizeExternalUrl(
+                      resolveDayPlanGoogleMapsUrl(item.place)
+                    );
+                    return (
+                      <tr
+                        key={`summary-${item.slotOrder}-${item.place.id}`}
+                        className="transition-colors hover:bg-white/[0.04]"
+                      >
+                        <td className="whitespace-nowrap px-4 py-3.5 align-top sm:px-6">
+                          <div className="flex items-center gap-2">
+                            <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-line-strong bg-white/10 font-mono text-[11px] font-bold text-brand-strong">
+                              {item.slotOrder}
+                            </span>
+                            <div>
+                              <div className="font-semibold text-ink-primary">
+                                {slotMeta.label}
+                              </div>
+                              <div className="font-mono text-[11px] text-ink-muted">
+                                {slotMeta.timeRange}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5 align-top">
+                          <Link
+                            to={`/places/${item.place.id}`}
+                            className="font-heading font-semibold text-ink-primary transition-colors hover:text-brand-strong"
+                          >
+                            {item.place.name}
+                          </Link>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                            <span className="rounded-full border border-line-subtle bg-white/[0.06] px-2 py-0.5 text-[10px] font-medium text-ink-secondary">
+                              {categoryMeta.label}
+                            </span>
+                            {typeof item.place.avgRating === 'number' &&
+                              Number.isFinite(item.place.avgRating) && (
+                                <span className="inline-flex items-center gap-0.5 font-mono text-[11px] text-amber-300">
+                                  <Star className="h-3 w-3 fill-amber-300" aria-hidden="true" />
+                                  {item.place.avgRating.toFixed(1)}
+                                </span>
+                              )}
+                          </div>
+                        </td>
+                        <td className="max-w-xs px-4 py-3.5 align-top">
+                          <p className="line-clamp-2 text-xs text-ink-secondary">
+                            {item.place.address}
+                          </p>
+                          {safeMapsUrl && (
+                            <a
+                              href={safeMapsUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="mt-1.5 inline-flex items-center gap-1 rounded-lg border border-amber-300/35 bg-amber-400/15 px-2.5 py-1 text-[11px] font-semibold text-amber-200 transition hover:bg-amber-400/25"
+                            >
+                              <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              <span>Mở Google Maps</span>
+                              <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            </a>
+                          )}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-3.5 text-right align-top font-mono font-semibold text-ink-primary tabular-nums">
+                          {formatVnd(item.estimatedCost)}
+                        </td>
+                        {activePlan.items.length > 1 && (
+                          <td className="whitespace-nowrap px-4 py-3.5 text-right align-top sm:px-6">
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveStopFromTable(item.slotOrder)}
+                              title={`Bỏ "${item.place.name}" khỏi lịch trình`}
+                              aria-label={`Bỏ ${item.place.name} khỏi lịch trình`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-status-danger-border/50 bg-status-danger-bg/60 px-2.5 py-1 text-[11px] font-semibold text-status-danger transition hover:bg-status-danger-bg"
+                            >
+                              <Trash2 className="h-3 w-3" aria-hidden="true" />
+                              <span>Xóa</span>
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t border-white/15 bg-white/[0.05]">
+                    <td
+                      colSpan={3}
+                      className="px-4 py-3.5 text-xs font-semibold text-ink-primary sm:px-6"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span>Tổng cộng ({activePlan.items.length} chặng)</span>
+                        {typeof activePlan.totalDistanceKm === 'number' && (
+                          <span className="rounded-full border border-line-subtle bg-white/[0.06] px-2.5 py-0.5 font-mono text-[11px] text-ink-secondary">
+                            Tổng quãng đường: {activePlan.totalDistanceKm.toFixed(1)} km
+                          </span>
+                        )}
+                        <span
+                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                            activePlan.overBudget
+                              ? 'border-status-warning-border bg-status-warning-bg text-status-warning'
+                              : 'border-status-verified-border bg-status-verified-bg text-status-verified'
+                          }`}
+                        >
+                          {activePlan.overBudget
+                            ? `Vượt ngân sách ${formatVnd(activePlan.overBudgetAmount ?? Math.max(0, activePlan.estimatedTotal - activePlan.totalBudget))}`
+                            : `Trong ngân sách (${formatVnd(activePlan.totalBudget)})`}
+                        </span>
+                      </div>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-3.5 text-right font-mono text-sm font-bold text-brand-strong tabular-nums">
+                      {formatVnd(activePlan.estimatedTotal)}
+                    </td>
+                    {activePlan.items.length > 1 && <td className="px-4 py-3.5 sm:px-6" />}
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </section>
         </div>
       ) : (
         /* Empty Initial State */

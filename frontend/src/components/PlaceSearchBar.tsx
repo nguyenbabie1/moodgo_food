@@ -11,6 +11,7 @@ interface PlaceSearchBarProps {
   locationLabel?: string;
   compact?: boolean;
   onSelectPlace?: (place: PlaceItem) => void;
+  selectActionLabel?: string;
 }
 
 export function PlaceSearchBar({
@@ -18,6 +19,7 @@ export function PlaceSearchBar({
   locationLabel,
   compact = false,
   onSelectPlace,
+  selectActionLabel = 'Xem bản đồ',
 }: PlaceSearchBarProps) {
   const [query, setQuery] = useState('');
   const [displayedQuery, setDisplayedQuery] = useState('');
@@ -209,6 +211,7 @@ export function PlaceSearchBar({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            aria-label="Tìm kiếm quán ăn, cà phê hoặc địa điểm"
             placeholder={
               cleanLocationLabel
                 ? `Gõ tên quán, món ăn quanh ${cleanLocationLabel}...`
@@ -390,7 +393,7 @@ export function PlaceSearchBar({
                               onClick={() => onSelectPlace(place)}
                               className="whitespace-nowrap rounded-lg border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-white/20"
                             >
-                              Xem bản đồ
+                              {selectActionLabel}
                             </button>
                           )}
 
