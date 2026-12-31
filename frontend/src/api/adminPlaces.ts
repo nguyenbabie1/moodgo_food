@@ -82,7 +82,8 @@ export interface SyncRealImagesResponse {
 }
 
 export async function syncAdminPlaceRealImagesApi(
-  batchSize = 10
+  batchSize = 10,
+  signal?: AbortSignal
 ): Promise<SyncRealImagesResponse> {
   const res = await apiClient.post<ApiResponse<SyncRealImagesResponse>>(
     '/admin/places/sync-real-images',
@@ -90,6 +91,7 @@ export async function syncAdminPlaceRealImagesApi(
     {
       params: { batchSize },
       timeout: 60000,
+      signal,
     }
   );
   return res.data.data;

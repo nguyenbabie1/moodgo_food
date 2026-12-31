@@ -18,6 +18,7 @@ public class LivePlaceDiscoveryService {
     private static final double GRID_STEP = 0.03; // ~3.3 km cell
     private static final int MAX_SYNC_RESULTS = 20;
     private static final int MAX_LOCAL_CELLS = 1000;
+    private static final int LOCK_STRIPES = 256;
     private static final String SERPER_PROVIDER_CODE = SerperMapsProvider.PROVIDER_CODE;
     private static final String GOOGLE_PROVIDER_CODE = "GOOGLE_PLACES";
 
@@ -25,7 +26,7 @@ public class LivePlaceDiscoveryService {
     private final PlaceSpatialRepository placeSpatialRepository;
     private final PlacesProviderProperties properties;
     private final ConcurrentHashMap<String, Instant> localSyncedCells = new ConcurrentHashMap<>();
-    private final ConcurrentHashMap<String, Object> cellLocks = new ConcurrentHashMap<>();
+    private final Object[] lockStripes = new Object[LOCK_STRIPES];
 
     public LivePlaceDiscoveryService(
             List<ExternalPlaceProvider> providers,
@@ -35,6 +36,9 @@ public class LivePlaceDiscoveryService {
         this.providers = providers != null ? providers : List.of();
         this.placeSpatialRepository = placeSpatialRepository;
         this.properties = properties;
+        for (int i = 0; i < LOCK_STRIPES; i++) {
+            this.lockStripes[i] = new Object();
+        }
     }
 
     /**
@@ -45,7 +49,7 @@ public class LivePlaceDiscoveryService {
      * - Otherwise falls back to OSM Overpass (0 VND) when the area has fewer than threshold places.
      */
     public void ensurePlacesForArea(double latitude, double longitude, double radiusKm) {
-        if (!isValidCoordinates(latitude, longitude)) {
+        if (!isValidCoordinates(latitude, longitude) || !isWithinVietnamBounds(latitude, longitude)) {
             return;
         }
 
@@ -56,7 +60,7 @@ public class LivePlaceDiscoveryService {
             return;
         }
 
-        Object lock = cellLocks.computeIfAbsent(gridKey, k -> new Object());
+        Object lock = lockStripes[Math.floorMod(gridKey.hashCode(), LOCK_STRIPES)];
         synchronized (lock) {
             Instant rechecked = localSyncedCells.get(gridKey);
             if (rechecked != null && Instant.now().isBefore(rechecked)) {
@@ -74,7 +78,8 @@ public class LivePlaceDiscoveryService {
                 }
                 if (liveMapsProvider != null) {
                     String activeCode = liveMapsProvider.providerCode();
-                    if (placeSpatialRepository.isSyncCellFreshByProvider(gridKey, activeCode, ttlHours)) {
+                    String syncCellCode = SERPER_PROVIDER_CODE.equals(activeCode) ? "SERPER_MAPS_V2" : activeCode;
+                    if (placeSpatialRepository.isSyncCellFreshByProvider(gridKey, syncCellCode, ttlHours)) {
                         rememberSyncedCell(gridKey, Duration.ofHours(Math.min(ttlHours, 24)));
                         return;
                     }
@@ -84,7 +89,7 @@ public class LivePlaceDiscoveryService {
                     );
                     if (!liveCandidates.isEmpty()) {
                         int saved = upsertCandidates(liveCandidates);
-                        placeSpatialRepository.markSyncCell(gridKey, activeCode, saved);
+                        placeSpatialRepository.markSyncCell(gridKey, syncCellCode, saved);
                         rememberSyncedCell(gridKey, Duration.ofHours(Math.min(ttlHours, 24)));
                         log.info("LivePlaceDiscoveryService synced {} real Google Maps places for grid {} via {}",
                                 saved, gridKey, activeCode);
@@ -125,10 +130,6 @@ public class LivePlaceDiscoveryService {
             } catch (Exception ex) {
                 log.warn("Live place discovery failed for grid {}: {}", gridKey, ex.getMessage());
                 rememberSyncedCell(gridKey, Duration.ofMinutes(5));
-            } finally {
-                if (cellLocks.size() > MAX_LOCAL_CELLS) {
-                    cellLocks.clear();
-                }
             }
         }
     }

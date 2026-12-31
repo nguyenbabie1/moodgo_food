@@ -66,6 +66,7 @@ public class PlaceSpatialRepository {
                        p.status
                 FROM places p
                 WHERE p.status = 'ACTIVE'
+                  AND (p.external_source IS NOT NULL OR p.created_by IS NOT NULL)
                   AND ST_DWithin(p.location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography, :radiusMeters)
                 """);
 
@@ -407,6 +408,7 @@ public class PlaceSpatialRepository {
                 SELECT COUNT(*)
                 FROM places p
                 WHERE p.status = 'ACTIVE'
+                  AND (p.external_source IS NOT NULL OR p.created_by IS NOT NULL)
                   AND ST_DWithin(p.location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography, :radiusMeters)
                 """;
         Integer count = jdbcTemplate.queryForObject(
@@ -546,8 +548,9 @@ public class PlaceSpatialRepository {
                     province = COALESCE(EXCLUDED.province, places.province),
                     google_maps_url = COALESCE(EXCLUDED.google_maps_url, places.google_maps_url),
                     cover_image_key = CASE
-                        WHEN EXCLUDED.cover_image_key LIKE '/api/places/google-photo%'
-                          OR EXCLUDED.cover_image_key LIKE '%googleusercontent.com%' THEN EXCLUDED.cover_image_key
+                        WHEN places.cover_image_key LIKE '/api/media/%' THEN places.cover_image_key
+                        WHEN EXCLUDED.cover_image_key IS NOT NULL
+                          AND LOWER(EXCLUDED.cover_image_key) NOT LIKE '%images.unsplash.com%' THEN EXCLUDED.cover_image_key
                         ELSE COALESCE(places.cover_image_key, EXCLUDED.cover_image_key)
                     END,
                     avg_rating = EXCLUDED.avg_rating,
@@ -593,7 +596,7 @@ public class PlaceSpatialRepository {
             return;
         }
         Integer existingCount = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM place_context_tags WHERE place_id = :placeId",
+                "SELECT COUNT(*) FROM place_tags WHERE place_id = :placeId",
                 new MapSqlParameterSource("placeId", placeId),
                 Integer.class
         );
@@ -657,7 +660,7 @@ public class PlaceSpatialRepository {
         }
 
         String insertSql = """
-                INSERT INTO place_context_tags (place_id, tag_id, weight)
+                INSERT INTO place_tags (place_id, tag_id, weight)
                 SELECT :placeId, ct.id, :weight
                 FROM context_tags ct
                 WHERE ct.code = :code
@@ -696,6 +699,7 @@ public class PlaceSpatialRepository {
                        p.status
                 FROM places p
                 WHERE p.status = 'ACTIVE'
+                  AND (p.external_source IS NOT NULL OR p.created_by IS NOT NULL)
                   AND (p.cover_image_key IS NULL
                        OR TRIM(p.cover_image_key) = ''
                        OR LOWER(p.cover_image_key) LIKE '%images.unsplash.com%')
@@ -723,6 +727,7 @@ public class PlaceSpatialRepository {
                 SELECT COUNT(*)
                 FROM places p
                 WHERE p.status = 'ACTIVE'
+                  AND (p.external_source IS NOT NULL OR p.created_by IS NOT NULL)
                   AND (p.cover_image_key IS NULL
                        OR TRIM(p.cover_image_key) = ''
                        OR LOWER(p.cover_image_key) LIKE '%images.unsplash.com%')
@@ -781,6 +786,7 @@ public class PlaceSpatialRepository {
                        p.status
                 FROM places p
                 WHERE p.status = 'ACTIVE'
+                  AND (p.external_source IS NOT NULL OR p.created_by IS NOT NULL)
                   AND (
                       LOWER(p.name) LIKE :containsPattern ESCAPE '!'
                       OR LOWER(p.address) LIKE :containsPattern ESCAPE '!'

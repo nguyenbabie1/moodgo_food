@@ -357,37 +357,106 @@ export function AdminPlaceImagesTab({
   onNotify,
 }: AdminPlaceImagesTabProps) {
   const [isSyncingRealImages, setIsSyncingRealImages] = useState(false);
+  const [syncProgressText, setSyncProgressText] = useState<string | null>(null);
+  const stopSyncRequestedRef = useRef(false);
+  const isMountedRef = useRef(true);
+  const abortControllerRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      stopSyncRequestedRef.current = true;
+      abortControllerRef.current?.abort();
+    };
+  }, []);
 
   const items = data?.items ?? [];
 
+  const handleStopSync = () => {
+    stopSyncRequestedRef.current = true;
+    abortControllerRef.current?.abort();
+  };
+
   const handleSyncRealImages = async () => {
+    stopSyncRequestedRef.current = false;
     setIsSyncingRealImages(true);
+    let totalUpdated = 0;
+    let totalProcessed = 0;
+    let lastRemaining = 0;
+    const MAX_ROUNDS = 20;
+
     try {
-      const result = await syncAdminPlaceRealImagesApi(10);
-      if (result.updated > 0) {
+      for (let round = 0; round < MAX_ROUNDS; round++) {
+        if (stopSyncRequestedRef.current || !isMountedRef.current) {
+          break;
+        }
+        const controller = new AbortController();
+        abortControllerRef.current = controller;
+        const result = await syncAdminPlaceRealImagesApi(10, controller.signal);
+        if (!isMountedRef.current) {
+          return;
+        }
+        totalUpdated += result.updated;
+        totalProcessed += result.processed;
+        lastRemaining = result.remainingStockImages;
+        setSyncProgressText(
+          `Đã cập nhật ${totalUpdated} · Còn ${lastRemaining} quán`
+        );
+        onRefresh();
+
+        if (result.processed === 0 || result.remainingStockImages === 0) {
+          break;
+        }
+      }
+
+      if (!isMountedRef.current) {
+        return;
+      }
+
+      if (stopSyncRequestedRef.current) {
         onNotify(
           'success',
-          `Đã cập nhật ${result.updated}/${result.processed} quán sang ảnh thật Google Maps (còn ${result.remainingStockImages} quán ảnh mẫu).`
+          `Đã dừng đồng bộ. Đã cập nhật ${totalUpdated}/${totalProcessed} quán sang ảnh thật (còn ${lastRemaining} quán).`
         );
-      } else if (result.remainingStockImages === 0) {
-        onNotify('success', 'Tất cả địa điểm đã dùng ảnh thật!');
+      } else if (totalUpdated > 0) {
+        onNotify(
+          'success',
+          `Hoàn tất! Đã cập nhật ${totalUpdated}/${totalProcessed} quán sang ảnh thật (còn ${lastRemaining} quán).`
+        );
+      } else if (lastRemaining === 0) {
+        onNotify('success', 'Tất cả địa điểm thật đã có ảnh!');
       } else {
         onNotify(
           'danger',
-          `Không tìm thấy ảnh thật mới cho đợt ${result.processed} quán này (còn ${result.remainingStockImages} quán ảnh mẫu).`
+          `Không tìm thấy thêm ảnh thật mới (còn ${lastRemaining} quán).`
         );
       }
-      onRefresh();
     } catch (err: unknown) {
+      if (!isMountedRef.current) {
+        return;
+      }
+      if (stopSyncRequestedRef.current) {
+        onNotify(
+          'success',
+          `Đã dừng đồng bộ. Đã cập nhật ${totalUpdated}/${totalProcessed} quán sang ảnh thật.`
+        );
+        return;
+      }
       onNotify(
         'danger',
         extractApiErrorMessage(
           err,
-          'Đồng bộ ảnh thật Google Maps thất bại. Vui lòng kiểm tra SERPER_API_KEY.'
+          'Đồng bộ ảnh thật thất bại. Vui lòng kiểm tra SERPER_API_KEY.'
         )
       );
     } finally {
-      setIsSyncingRealImages(false);
+      abortControllerRef.current = null;
+      if (isMountedRef.current) {
+        setIsSyncingRealImages(false);
+        setSyncProgressText(null);
+      }
+      stopSyncRequestedRef.current = false;
     }
   };
   const totalPages = data?.totalPages ?? 0;
@@ -472,7 +541,7 @@ export function AdminPlaceImagesTab({
             whileTap={{ scale: 0.96 }}
             onClick={handleSyncRealImages}
             disabled={isSyncingRealImages || isFetching}
-            title="Tra cứu Google Maps qua Serper và thay thế đợt 10 quán đang dùng ảnh mẫu Unsplash"
+            title="Tự động đồng bộ ảnh thật liên tục cho tất cả địa điểm đang thiếu ảnh"
             className="btn-glass-accent inline-flex min-h-[38px] items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold disabled:opacity-60"
           >
             {isSyncingRealImages ? (
@@ -482,10 +551,22 @@ export function AdminPlaceImagesTab({
             )}
             <span>
               {isSyncingRealImages
-                ? 'Đang đồng bộ ảnh...'
-                : 'Đồng bộ ảnh thật Google Maps'}
+                ? syncProgressText || 'Đang đồng bộ ảnh...'
+                : 'Đồng bộ toàn bộ ảnh thật'}
             </span>
           </m.button>
+
+          {isSyncingRealImages && (
+            <m.button
+              type="button"
+              whileTap={{ scale: 0.96 }}
+              onClick={handleStopSync}
+              className="btn-glass-light inline-flex min-h-[38px] items-center gap-1 rounded-full border-status-danger-border/60 px-3 text-xs font-semibold text-status-danger"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Dừng</span>
+            </m.button>
+          )}
 
           <m.button
             type="button"

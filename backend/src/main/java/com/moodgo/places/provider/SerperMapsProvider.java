@@ -9,6 +9,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -86,7 +87,31 @@ public class SerperMapsProvider implements ExternalPlaceProvider {
 
     @Override
     public List<ExternalPlaceCandidate> searchNearby(double latitude, double longitude, double radiusMeters, int maxResults) {
-        return querySerperMaps("quán ăn cà phê địa điểm đi chơi", latitude, longitude, maxResults, false);
+        if (!isEnabled()) {
+            return List.of();
+        }
+        int perCategory = Math.max(4, Math.min(7, maxResults / 3 + 1));
+        List<ExternalPlaceCandidate> combined = new ArrayList<>();
+        java.util.Set<String> seenIds = new java.util.HashSet<>();
+
+        String[] categoryQueries = {
+                "quán ăn ngon",
+                "quán cà phê",
+                "địa điểm tham quan công viên"
+        };
+        int[] imageEnrichBudget = {9};
+        for (String q : categoryQueries) {
+            if (!isEnabled()) {
+                break;
+            }
+            List<ExternalPlaceCandidate> batch = querySerperMaps(q, latitude, longitude, perCategory, false, imageEnrichBudget);
+            for (ExternalPlaceCandidate c : batch) {
+                if (seenIds.add(c.externalPlaceId())) {
+                    combined.add(c);
+                }
+            }
+        }
+        return combined;
     }
 
     public List<ExternalPlaceCandidate> searchByText(
@@ -98,14 +123,13 @@ public class SerperMapsProvider implements ExternalPlaceProvider {
         if (query == null || query.isBlank()) {
             return List.of();
         }
-        return querySerperMaps(query.trim(), latitude, longitude, maxResults, true);
+        int[] imageEnrichBudget = {4};
+        return querySerperMaps(query.trim(), latitude, longitude, maxResults, true, imageEnrichBudget);
     }
 
     /**
-     * Looks up a specific venue by name & address on Google Maps via Serper
-     * and returns a match within 600m with a real (non-Unsplash) venue photo.
-     * If Serper /maps omits thumbnailUrl for a Vietnam venue, falls back to Serper /images
-     * (using the same SERPER_API_KEY) to fetch a real photo of the venue.
+     * Fast 1-credit real venue photo lookup via Serper /images using a concise
+     * (name + district/city) query, prioritizing googleusercontent.com (Google Maps photos).
      */
     public ExternalPlaceCandidate findBestRealPhotoMatch(
             String name,
@@ -116,67 +140,53 @@ public class SerperMapsProvider implements ExternalPlaceProvider {
         if (name == null || name.isBlank() || !isEnabled()) {
             return null;
         }
-        String query = (address != null && !address.isBlank())
-                ? name.trim() + " " + address.trim()
+        String conciseLocation = buildConciseLocation(address);
+        String primaryQuery = conciseLocation != null
+                ? name.trim() + " " + conciseLocation
                 : name.trim();
-        List<ExternalPlaceCandidate> candidates = querySerperMaps(query, latitude, longitude, 5, true);
-        ExternalPlaceCandidate nearbyMatch = null;
-        for (ExternalPlaceCandidate c : candidates) {
-            if (haversineMeters(latitude, longitude, c.latitude(), c.longitude()) <= 600.0) {
-                if (isRealVenuePhoto(c.coverImageKey())) {
-                    return c;
-                }
-                if (nearbyMatch == null) {
-                    nearbyMatch = c;
-                }
-            }
+
+        String imageUrl = searchRealVenueImage(primaryQuery);
+        if (imageUrl == null && conciseLocation != null && isEnabled()) {
+            imageUrl = searchRealVenueImage(name.trim());
+        }
+        if (imageUrl == null) {
+            return null;
         }
 
-        // Fallback: Serper /images (same API key) when /maps omits thumbnailUrl
-        String imageUrl = searchRealVenueImage(query);
-        if (imageUrl != null) {
-            if (nearbyMatch != null) {
-                return new ExternalPlaceCandidate(
-                        nearbyMatch.externalSource(),
-                        nearbyMatch.externalPlaceId(),
-                        nearbyMatch.name(),
-                        nearbyMatch.category(),
-                        nearbyMatch.latitude(),
-                        nearbyMatch.longitude(),
-                        nearbyMatch.address(),
-                        nearbyMatch.district(),
-                        nearbyMatch.province(),
-                        nearbyMatch.avgPriceMin(),
-                        nearbyMatch.avgPriceMax(),
-                        nearbyMatch.entranceFee(),
-                        nearbyMatch.parkingFee(),
-                        nearbyMatch.googleMapsUrl(),
-                        imageUrl,
-                        nearbyMatch.avgRating(),
-                        nearbyMatch.reviewCount()
-                );
-            }
-            return new ExternalPlaceCandidate(
-                    PROVIDER_CODE,
-                    "serper_img_" + Math.abs(query.hashCode()),
-                    truncate(name.trim(), 200),
-                    PlaceCategory.FOOD,
-                    latitude,
-                    longitude,
-                    address != null ? address.trim() : "Việt Nam",
-                    null,
-                    null,
-                    50000,
-                    150000,
-                    0,
-                    5000,
-                    null,
-                    imageUrl,
-                    BigDecimal.valueOf(4.30).setScale(2, RoundingMode.HALF_UP),
-                    10
-            );
+        return new ExternalPlaceCandidate(
+                PROVIDER_CODE,
+                "serper_img_" + Math.abs(primaryQuery.hashCode()),
+                truncate(name.trim(), 200),
+                PlaceCategory.FOOD,
+                latitude,
+                longitude,
+                address != null ? address.trim() : "Việt Nam",
+                extractDistrictFromAddress(address != null ? address : ""),
+                extractProvinceFromAddress(address != null ? address : ""),
+                50000,
+                150000,
+                0,
+                5000,
+                null,
+                imageUrl,
+                BigDecimal.valueOf(4.30).setScale(2, RoundingMode.HALF_UP),
+                10
+        );
+    }
+
+    private String buildConciseLocation(String address) {
+        if (address == null || address.isBlank()) {
+            return null;
         }
-        return null;
+        String district = extractDistrictFromAddress(address);
+        String province = extractProvinceFromAddress(address);
+        if (district != null && province != null && !district.equalsIgnoreCase(province)) {
+            return district + " " + province;
+        }
+        if (district != null) {
+            return district;
+        }
+        return province;
     }
 
     private String searchRealVenueImage(String query) {
@@ -224,8 +234,23 @@ public class SerperMapsProvider implements ExternalPlaceProvider {
             }
             return firstCleanFallback;
         } catch (Exception ex) {
+            applyErrorBackoffIfNeeded(ex);
             log.warn("Serper Images lookup for '{}' failed: {}", query, ex.getMessage());
             return null;
+        }
+    }
+
+    private void applyErrorBackoffIfNeeded(Exception ex) {
+        if (ex instanceof RestClientResponseException rcre) {
+            int code = rcre.getStatusCode().value();
+            if (code == 401 || code == 403 || code == 429) {
+                errorBackoffUntil.set(Instant.now().plus(Duration.ofMinutes(30)));
+            }
+            return;
+        }
+        String msg = ex.getMessage() != null ? ex.getMessage() : "";
+        if (msg.contains("401") || msg.contains("403") || msg.contains("429")) {
+            errorBackoffUntil.set(Instant.now().plus(Duration.ofMinutes(30)));
         }
     }
 
@@ -309,7 +334,8 @@ public class SerperMapsProvider implements ExternalPlaceProvider {
             double latitude,
             double longitude,
             int maxResults,
-            boolean useTextCache
+            boolean useTextCache,
+            int[] imageEnrichBudget
     ) {
         if (!isEnabled()) {
             return List.of();
@@ -351,7 +377,7 @@ public class SerperMapsProvider implements ExternalPlaceProvider {
             if (root != null && root.path("places").isArray()) {
                 int limit = Math.max(5, Math.min(maxResults, 20));
                 for (JsonNode node : root.path("places")) {
-                    ExternalPlaceCandidate candidate = mapSerperNode(node);
+                    ExternalPlaceCandidate candidate = mapSerperNode(node, imageEnrichBudget);
                     if (candidate != null) {
                         out.add(candidate);
                     }
@@ -370,16 +396,13 @@ public class SerperMapsProvider implements ExternalPlaceProvider {
             log.info("Serper Google Maps query '{}' at {} returned {} real places", query, ll, out.size());
             return out;
         } catch (Exception ex) {
-            String msg = ex.getMessage() != null ? ex.getMessage() : "";
-            if (msg.contains("401") || msg.contains("403") || msg.contains("429")) {
-                errorBackoffUntil.set(Instant.now().plus(Duration.ofMinutes(30)));
-            }
-            log.warn("Serper Google Maps query '{}' failed: {}", query, msg);
+            applyErrorBackoffIfNeeded(ex);
+            log.warn("Serper Google Maps query '{}' failed: {}", query, ex.getMessage());
             return List.of();
         }
     }
 
-    private ExternalPlaceCandidate mapSerperNode(JsonNode node) {
+    private ExternalPlaceCandidate mapSerperNode(JsonNode node, int[] imageEnrichBudget) {
         String title = node.path("title").asText("").trim();
         double lat = node.path("latitude").asDouble(Double.NaN);
         double lng = node.path("longitude").asDouble(Double.NaN);
@@ -419,6 +442,15 @@ public class SerperMapsProvider implements ExternalPlaceProvider {
                 node.path("thumbnail").asText("")
         );
         String realPhoto = upgradeGoogleThumbnailUrl(rawPhoto);
+        if (!isRealVenuePhoto(realPhoto) || isBlockedImageHost(realPhoto)) {
+            realPhoto = null;
+        }
+        if (realPhoto == null && imageEnrichBudget != null && imageEnrichBudget.length > 0 && imageEnrichBudget[0] > 0) {
+            imageEnrichBudget[0]--;
+            String loc = buildConciseLocation(address);
+            String imgQuery = loc != null ? title + " " + loc : title;
+            realPhoto = searchRealVenueImage(imgQuery);
+        }
         if (realPhoto == null) {
             realPhoto = LivePlaceImageResolver.resolveFallbackImage(title, category);
         }
