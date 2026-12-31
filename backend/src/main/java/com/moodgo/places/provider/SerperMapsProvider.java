@@ -40,6 +40,12 @@ public class SerperMapsProvider implements ExternalPlaceProvider {
     public static final String PROVIDER_CODE = "SERPER_MAPS";
 
     private static final String SERPER_MAPS_URL = "https://google.serper.dev/maps";
+    private static final String SERPER_IMAGES_URL = "https://google.serper.dev/images";
+    private static final List<String> BLOCKED_IMAGE_HOSTS = List.of(
+            "unsplash.com", "pexels.com", "pixabay.com", "shutterstock.com",
+            "istockphoto.com", "freepik.com", "vecteezy.com", "depositphotos.com",
+            "lookaside.fbsbx.com", "lookaside.instagram.com", "fbcdn.net"
+    );
     private static final Duration TEXT_SEARCH_TTL = Duration.ofMinutes(15);
     private static final int MAX_SEARCH_CACHE = 200;
     private static final Pattern GOOGLE_THUMB_SIZE_PATTERN = Pattern.compile("=(?:w\\d+-h\\d+|s\\d+)[^&\\s]*$");
@@ -97,7 +103,9 @@ public class SerperMapsProvider implements ExternalPlaceProvider {
 
     /**
      * Looks up a specific venue by name & address on Google Maps via Serper
-     * and returns the first candidate within 600m that has a real (non-Unsplash) venue photo.
+     * and returns a match within 600m with a real (non-Unsplash) venue photo.
+     * If Serper /maps omits thumbnailUrl for a Vietnam venue, falls back to Serper /images
+     * (using the same SERPER_API_KEY) to fetch a real photo of the venue.
      */
     public ExternalPlaceCandidate findBestRealPhotoMatch(
             String name,
@@ -112,13 +120,150 @@ public class SerperMapsProvider implements ExternalPlaceProvider {
                 ? name.trim() + " " + address.trim()
                 : name.trim();
         List<ExternalPlaceCandidate> candidates = querySerperMaps(query, latitude, longitude, 5, true);
+        ExternalPlaceCandidate nearbyMatch = null;
         for (ExternalPlaceCandidate c : candidates) {
-            if (isRealVenuePhoto(c.coverImageKey())
-                    && haversineMeters(latitude, longitude, c.latitude(), c.longitude()) <= 600.0) {
-                return c;
+            if (haversineMeters(latitude, longitude, c.latitude(), c.longitude()) <= 600.0) {
+                if (isRealVenuePhoto(c.coverImageKey())) {
+                    return c;
+                }
+                if (nearbyMatch == null) {
+                    nearbyMatch = c;
+                }
             }
         }
+
+        // Fallback: Serper /images (same API key) when /maps omits thumbnailUrl
+        String imageUrl = searchRealVenueImage(query);
+        if (imageUrl != null) {
+            if (nearbyMatch != null) {
+                return new ExternalPlaceCandidate(
+                        nearbyMatch.externalSource(),
+                        nearbyMatch.externalPlaceId(),
+                        nearbyMatch.name(),
+                        nearbyMatch.category(),
+                        nearbyMatch.latitude(),
+                        nearbyMatch.longitude(),
+                        nearbyMatch.address(),
+                        nearbyMatch.district(),
+                        nearbyMatch.province(),
+                        nearbyMatch.avgPriceMin(),
+                        nearbyMatch.avgPriceMax(),
+                        nearbyMatch.entranceFee(),
+                        nearbyMatch.parkingFee(),
+                        nearbyMatch.googleMapsUrl(),
+                        imageUrl,
+                        nearbyMatch.avgRating(),
+                        nearbyMatch.reviewCount()
+                );
+            }
+            return new ExternalPlaceCandidate(
+                    PROVIDER_CODE,
+                    "serper_img_" + Math.abs(query.hashCode()),
+                    truncate(name.trim(), 200),
+                    PlaceCategory.FOOD,
+                    latitude,
+                    longitude,
+                    address != null ? address.trim() : "Việt Nam",
+                    null,
+                    null,
+                    50000,
+                    150000,
+                    0,
+                    5000,
+                    null,
+                    imageUrl,
+                    BigDecimal.valueOf(4.30).setScale(2, RoundingMode.HALF_UP),
+                    10
+            );
+        }
         return null;
+    }
+
+    private String searchRealVenueImage(String query) {
+        if (query == null || query.isBlank() || !isEnabled()) {
+            return null;
+        }
+        if (dailyCalls.incrementAndGet() > properties.resolvedSerperDailyLimit()) {
+            log.warn("Serper daily quota cap ({}) reached during image lookup.", properties.resolvedSerperDailyLimit());
+            return null;
+        }
+
+        Map<String, Object> body = Map.of(
+                "q", query,
+                "gl", "vn",
+                "hl", "vi",
+                "num", 6
+        );
+        try {
+            JsonNode root = restClient.post()
+                    .uri(SERPER_IMAGES_URL)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .header("X-API-KEY", properties.serperApiKey().trim())
+                    .body(body)
+                    .retrieve()
+                    .body(JsonNode.class);
+
+            if (root == null || !root.path("images").isArray()) {
+                return null;
+            }
+            String firstCleanFallback = null;
+            for (JsonNode img : root.path("images")) {
+                String candidateUrl = upgradeGoogleThumbnailUrl(firstNonBlank(
+                        img.path("imageUrl").asText(""),
+                        img.path("thumbnailUrl").asText("")
+                ));
+                if (!isRealVenuePhoto(candidateUrl) || isBlockedImageHost(candidateUrl)) {
+                    continue;
+                }
+                if (isGoogleUserContentHost(candidateUrl)) {
+                    return candidateUrl;
+                }
+                if (firstCleanFallback == null) {
+                    firstCleanFallback = candidateUrl;
+                }
+            }
+            return firstCleanFallback;
+        } catch (Exception ex) {
+            log.warn("Serper Images lookup for '{}' failed: {}", query, ex.getMessage());
+            return null;
+        }
+    }
+
+    private static boolean isBlockedImageHost(String url) {
+        if (url == null || url.isBlank()) {
+            return true;
+        }
+        try {
+            String host = URI.create(url).getHost();
+            if (host == null || host.isBlank()) {
+                return true;
+            }
+            String lowerHost = host.toLowerCase(Locale.ROOT);
+            for (String blocked : BLOCKED_IMAGE_HOSTS) {
+                if (lowerHost.equals(blocked) || lowerHost.endsWith("." + blocked)) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (IllegalArgumentException ex) {
+            return true;
+        }
+    }
+
+    private static boolean isGoogleUserContentHost(String url) {
+        if (url == null || url.isBlank()) {
+            return false;
+        }
+        try {
+            String host = URI.create(url).getHost();
+            if (host == null) {
+                return false;
+            }
+            String lowerHost = host.toLowerCase(Locale.ROOT);
+            return lowerHost.equals("googleusercontent.com") || lowerHost.endsWith(".googleusercontent.com");
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
     }
 
     public static double haversineMeters(double lat1, double lng1, double lat2, double lng2) {

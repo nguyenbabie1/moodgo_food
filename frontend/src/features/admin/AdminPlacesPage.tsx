@@ -14,6 +14,7 @@ import {
   Clock,
   ExternalLink,
   Home,
+  Image as ImageIcon,
   Loader2,
   LogIn,
   MapPin,
@@ -24,6 +25,12 @@ import {
   Users,
   XCircle,
 } from 'lucide-react';
+import {
+  AdminPlaceCategoryFilter,
+  AdminPlaceImagePageResponse,
+  getAdminPlacesApi,
+  updateAdminPlaceCoverImageApi,
+} from '../../api/adminPlaces';
 import {
   AdminUserListResponse,
   AdminUserRoleFilter,
@@ -39,11 +46,13 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { CATEGORY_META, formatVnd } from '../../data/samplePlaces';
 import { buildSafeGoogleMapsUrl } from '../../utils/url';
+import { AdminPlaceImagesTab } from './AdminPlaceImagesTab';
 import { AdminUsersTab } from './AdminUsersTab';
 
-type AdminTabId = 'places' | 'users';
+type AdminTabId = 'places' | 'images' | 'users';
 
 const USERS_PAGE_SIZE = 20;
+const IMAGES_PAGE_SIZE = 12;
 
 interface AdminToast {
   id: number;
@@ -91,6 +100,13 @@ export function AdminPlacesPage() {
     useState<AdminUserRoleFilter>('ALL');
   const [userPage, setUserPage] = useState(0);
 
+  // Place Images tab state
+  const [imageSearchInput, setImageSearchInput] = useState('');
+  const [debouncedImageSearch, setDebouncedImageSearch] = useState('');
+  const [imageCategoryFilter, setImageCategoryFilter] =
+    useState<AdminPlaceCategoryFilter>('ALL');
+  const [imagePage, setImagePage] = useState(0);
+
   useEffect(() => {
     const trimmed = userSearchInput.trim();
     if (trimmed === debouncedUserSearch) {
@@ -103,6 +119,19 @@ export function AdminPlacesPage() {
 
     return () => window.clearTimeout(timer);
   }, [userSearchInput, debouncedUserSearch]);
+
+  useEffect(() => {
+    const trimmed = imageSearchInput.trim();
+    if (trimmed === debouncedImageSearch) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedImageSearch(trimmed);
+      setImagePage(0);
+    }, 300);
+
+    return () => window.clearTimeout(timer);
+  }, [imageSearchInput, debouncedImageSearch]);
 
   const isAdmin = isAuthenticated && user?.role === 'ADMIN';
 
@@ -139,6 +168,31 @@ export function AdminPlacesPage() {
         role: userRoleFilter,
         page: userPage,
         size: USERS_PAGE_SIZE,
+      }),
+    enabled: isAdmin,
+    staleTime: 15 * 1000,
+    retry: 1,
+    placeholderData: keepPreviousData,
+  });
+
+  const placeImagesQuery = useQuery<AdminPlaceImagePageResponse>({
+    queryKey: [
+      'admin',
+      'places',
+      'images',
+      {
+        search: debouncedImageSearch,
+        category: imageCategoryFilter,
+        page: imagePage,
+        size: IMAGES_PAGE_SIZE,
+      },
+    ],
+    queryFn: () =>
+      getAdminPlacesApi({
+        search: debouncedImageSearch,
+        category: imageCategoryFilter,
+        page: imagePage,
+        size: IMAGES_PAGE_SIZE,
       }),
     enabled: isAdmin,
     staleTime: 15 * 1000,
@@ -264,6 +318,35 @@ export function AdminPlacesPage() {
     setUserPage(0);
   };
 
+  const handleImageCategoryChange = (category: AdminPlaceCategoryFilter) => {
+    setImageCategoryFilter(category);
+    setImagePage(0);
+  };
+
+  const handleResetImageFilters = () => {
+    setImageSearchInput('');
+    setDebouncedImageSearch('');
+    setImageCategoryFilter('ALL');
+    setImagePage(0);
+  };
+
+  const handleUpdateCoverImage = async (
+    placeId: string,
+    coverImageKey: string | null,
+    placeName: string
+  ) => {
+    await updateAdminPlaceCoverImageApi(placeId, coverImageKey);
+    void queryClient.invalidateQueries({ queryKey: ['admin', 'places', 'images'] });
+    void queryClient.invalidateQueries({ queryKey: ['recommendations'] });
+    void queryClient.invalidateQueries({ queryKey: ['explore-nearby-places'] });
+    showToast(
+      'success',
+      coverImageKey
+        ? `Đã cập nhật ảnh đại diện cho "${placeName}".`
+        : `Đã xóa ảnh đại diện của "${placeName}".`
+    );
+  };
+
   return (
     <div className="space-y-6">
       {/* Non-blocking Toast Feedback */}
@@ -313,12 +396,16 @@ export function AdminPlacesPage() {
             <h1 className="font-heading text-xl font-bold tracking-tight text-ink-primary sm:text-2xl">
               {activeTab === 'places'
                 ? 'Kiểm duyệt địa điểm cộng đồng'
-                : 'Quản lý tài khoản đăng ký'}
+                : activeTab === 'images'
+                  ? 'Quản lý ảnh địa điểm'
+                  : 'Quản lý tài khoản đăng ký'}
             </h1>
             <p className="text-xs text-ink-secondary sm:text-sm">
               {activeTab === 'places'
                 ? 'Xác minh tọa độ, giá 2 tầng và hình ảnh trước khi hiển thị công khai trên bản đồ MoodGo.'
-                : 'Theo dõi người dùng đăng ký, phân quyền quản trị viên và điểm uy tín cộng đồng MoodGo.'}
+                : activeTab === 'images'
+                  ? 'Đồng bộ ảnh thật từ Google Maps / Serper hoặc tải ảnh đại diện cho từng quán trên bản đồ MoodGo.'
+                  : 'Theo dõi người dùng đăng ký, phân quyền quản trị viên và điểm uy tín cộng đồng MoodGo.'}
             </p>
           </div>
 
@@ -389,6 +476,44 @@ export function AdminPlacesPage() {
           <button
             type="button"
             role="tab"
+            id="admin-tab-images"
+            aria-selected={activeTab === 'images'}
+            aria-controls="admin-panel-images"
+            onClick={() => setActiveTab('images')}
+            className={`relative inline-flex min-h-[40px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-colors sm:text-sm ${
+              activeTab === 'images'
+                ? 'text-brand-strong'
+                : 'text-ink-secondary hover:text-ink-primary'
+            }`}
+          >
+            {activeTab === 'images' && (
+              <m.span
+                layoutId="admin-active-tab-pill"
+                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                className="btn-glass-accent pointer-events-none absolute inset-0 rounded-xl"
+                aria-hidden="true"
+              />
+            )}
+            <span className="relative z-10 inline-flex items-center gap-2">
+              <ImageIcon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>Ảnh địa điểm</span>
+              <span
+                className={`rounded-full px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
+                  activeTab === 'images'
+                    ? 'bg-white/15 text-brand-strong'
+                    : 'bg-white/10 text-ink-primary'
+                }`}
+              >
+                {placeImagesQuery.data
+                  ? placeImagesQuery.data.totalElements.toLocaleString('vi-VN')
+                  : '…'}
+              </span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
             id="admin-tab-users"
             aria-selected={activeTab === 'users'}
             aria-controls="admin-panel-users"
@@ -426,8 +551,35 @@ export function AdminPlacesPage() {
         </div>
       </header>
 
-      {/* Tab Panel: Registered Accounts */}
-      {activeTab === 'users' ? (
+      {/* Tab Panel: Place Images */}
+      {activeTab === 'images' ? (
+        <div
+          id="admin-panel-images"
+          role="tabpanel"
+          aria-labelledby="admin-tab-images"
+        >
+          <AdminPlaceImagesTab
+            data={placeImagesQuery.data}
+            isLoading={placeImagesQuery.isLoading}
+            isFetching={placeImagesQuery.isFetching}
+            isError={placeImagesQuery.isError}
+            error={placeImagesQuery.error}
+            isPlaceholderData={placeImagesQuery.isPlaceholderData}
+            searchInput={imageSearchInput}
+            onSearchInputChange={setImageSearchInput}
+            categoryFilter={imageCategoryFilter}
+            onCategoryFilterChange={handleImageCategoryChange}
+            page={imagePage}
+            onPageChange={setImagePage}
+            onRefresh={() => {
+              void placeImagesQuery.refetch();
+            }}
+            onResetFilters={handleResetImageFilters}
+            onUpdateCoverImage={handleUpdateCoverImage}
+            onNotify={showToast}
+          />
+        </div>
+      ) : activeTab === 'users' ? (
         <div
           id="admin-panel-users"
           role="tabpanel"
