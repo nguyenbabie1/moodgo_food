@@ -849,7 +849,9 @@ public class PlaceSpatialRepository {
         String unaccentFull = "TRANSLATE(LOWER(p.name || ' ' || p.address || ' ' || COALESCE(p.district, '') || ' ' || COALESCE(p.province, '')), '"
                 + VI_ACCENTED + "', '" + VI_PLAIN + "')";
         String orderBy = hasCoords
-                ? "CASE WHEN " + unaccentName + " LIKE :prefixPattern ESCAPE '!' THEN 0 ELSE 1 END, distance_km ASC NULLS LAST, p.avg_rating DESC"
+                ? "CASE WHEN (ST_Distance(p.location, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography) / 1000.0) <= 30.0 THEN 0 ELSE 1 END, "
+                + "CASE WHEN " + unaccentName + " LIKE :prefixPattern ESCAPE '!' THEN 0 ELSE 1 END, "
+                + "distance_km ASC NULLS LAST, p.avg_rating DESC"
                 : "CASE WHEN " + unaccentName + " LIKE :prefixPattern ESCAPE '!' THEN 0 ELSE 1 END, p.avg_rating DESC";
 
         StringBuilder tokenClauses = new StringBuilder();

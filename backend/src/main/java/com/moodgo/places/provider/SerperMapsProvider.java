@@ -50,6 +50,9 @@ public class SerperMapsProvider implements ExternalPlaceProvider {
     private static final Duration TEXT_SEARCH_TTL = Duration.ofMinutes(15);
     private static final int MAX_SEARCH_CACHE = 200;
     private static final Pattern GOOGLE_THUMB_SIZE_PATTERN = Pattern.compile("=(?:w\\d+-h\\d+|s\\d+)[^&\\s]*$");
+    private static final Pattern DRINK_WORD_PATTERN = Pattern.compile(
+            "(?:^|[\\s,./()\\-])(cafe|coffee|tea|bar|pub|lounge|bakery|boba)(?:$|[\\s,./()\\-])"
+    );
 
     private final PlacesProviderProperties properties;
     private final RestClient restClient;
@@ -99,7 +102,7 @@ public class SerperMapsProvider implements ExternalPlaceProvider {
                 "quán cà phê",
                 "địa điểm tham quan công viên"
         };
-        int[] imageEnrichBudget = {9};
+        int[] imageEnrichBudget = {12};
         for (String q : categoryQueries) {
             if (!isEnabled()) {
                 break;
@@ -123,7 +126,7 @@ public class SerperMapsProvider implements ExternalPlaceProvider {
         if (query == null || query.isBlank()) {
             return List.of();
         }
-        int[] imageEnrichBudget = {4};
+        int[] imageEnrichBudget = {8};
         return querySerperMaps(query.trim(), latitude, longitude, maxResults, true, imageEnrichBudget);
     }
 
@@ -517,14 +520,15 @@ public class SerperMapsProvider implements ExternalPlaceProvider {
 
     private PlaceCategory classifySerperType(String type, String title) {
         String combined = (type + " " + title).toLowerCase(Locale.ROOT);
-        if (combined.contains("cà phê") || combined.contains("coffee") || combined.contains("cafe")
-                || combined.contains("trà sữa") || combined.contains("tea") || combined.contains("bar")
-                || combined.contains("pub") || combined.contains("tiệm trà")) {
+        if (combined.contains("cà phê") || combined.contains("trà sữa") || combined.contains("tiệm trà")
+                || combined.contains("trà chanh") || combined.contains("coffee shop")
+                || DRINK_WORD_PATTERN.matcher(combined).find()) {
             return PlaceCategory.DRINK;
         }
-        if (combined.contains("công viên") || combined.contains("park") || combined.contains("bảo tàng")
-                || combined.contains("museum") || combined.contains("chùa") || combined.contains("đền")
-                || combined.contains("di tích") || combined.contains("du lịch") || combined.contains("attraction")) {
+        if (combined.contains("công viên") || combined.contains("bảo tàng")
+                || combined.contains("chùa") || combined.contains("đền")
+                || combined.contains("di tích") || combined.contains("du lịch")
+                || combined.contains("park") || combined.contains("museum") || combined.contains("attraction")) {
             return PlaceCategory.SCENIC;
         }
         return PlaceCategory.FOOD;

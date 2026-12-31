@@ -27,68 +27,30 @@ export function PlaceSearchBar({
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const suggestAbortRef = useRef<AbortController | null>(null);
   const liveAbortRef = useRef<AbortController | null>(null);
+  const suggestTimerRef = useRef<number | null>(null);
+  const autoLiveTimerRef = useRef<number | null>(null);
+  const lastAutoLiveQueryRef = useRef<string>('');
   const coordsRef = useRef(coords);
   coordsRef.current = coords;
 
+  const clearPendingTimers = () => {
+    if (suggestTimerRef.current !== null) {
+      window.clearTimeout(suggestTimerRef.current);
+      suggestTimerRef.current = null;
+    }
+    if (autoLiveTimerRef.current !== null) {
+      window.clearTimeout(autoLiveTimerRef.current);
+      autoLiveTimerRef.current = null;
+    }
+  };
+
   useEffect(() => {
     return () => {
+      clearPendingTimers();
       suggestAbortRef.current?.abort();
       liveAbortRef.current?.abort();
     };
   }, []);
-
-  // Instant type-ahead suggestions as user types (0 external API credits)
-  useEffect(() => {
-    const trimmed = query.trim();
-    liveAbortRef.current?.abort();
-    if (trimmed.length < 2) {
-      suggestAbortRef.current?.abort();
-      setResults([]);
-      setDisplayedQuery('');
-      setSearchMode('idle');
-      setIsLoading(false);
-      setErrorMessage(null);
-      return;
-    }
-
-    const timer = window.setTimeout(async () => {
-      suggestAbortRef.current?.abort();
-      const controller = new AbortController();
-      suggestAbortRef.current = controller;
-      setIsLoading(true);
-      setErrorMessage(null);
-      setSearchMode('suggest');
-      setDisplayedQuery(trimmed);
-
-      try {
-        const items = await autocompletePlacesApi(
-          {
-            q: trimmed,
-            lat: coordsRef.current.lat,
-            lng: coordsRef.current.lng,
-            limit: 8,
-          },
-          controller.signal
-        );
-        if (!controller.signal.aborted) {
-          setResults(items);
-        }
-      } catch {
-        if (!controller.signal.aborted) {
-          setResults([]);
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setIsLoading(false);
-        }
-      }
-    }, 250);
-
-    return () => {
-      window.clearTimeout(timer);
-      suggestAbortRef.current?.abort();
-    };
-  }, [query]);
 
   const executeLiveSearch = async (rawQuery: string) => {
     const trimmed = rawQuery.trim();
@@ -97,6 +59,7 @@ export function PlaceSearchBar({
       return;
     }
 
+    clearPendingTimers();
     suggestAbortRef.current?.abort();
     liveAbortRef.current?.abort();
     const controller = new AbortController();
@@ -133,14 +96,82 @@ export function PlaceSearchBar({
     }
   };
 
+  // Instant type-ahead suggestions as user types (0 external API credits);
+  // if local DB returns 0 matches for >= 3 chars, auto-fallback to live Google Maps after 500ms.
+  useEffect(() => {
+    const trimmed = query.trim();
+    clearPendingTimers();
+    liveAbortRef.current?.abort();
+    if (trimmed.length < 2) {
+      suggestAbortRef.current?.abort();
+      lastAutoLiveQueryRef.current = '';
+      setResults([]);
+      setDisplayedQuery('');
+      setSearchMode('idle');
+      setIsLoading(false);
+      setErrorMessage(null);
+      return;
+    }
+
+    suggestTimerRef.current = window.setTimeout(async () => {
+      suggestAbortRef.current?.abort();
+      const controller = new AbortController();
+      suggestAbortRef.current = controller;
+      setIsLoading(true);
+      setErrorMessage(null);
+      setSearchMode('suggest');
+      setDisplayedQuery(trimmed);
+
+      try {
+        const items = await autocompletePlacesApi(
+          {
+            q: trimmed,
+            lat: coordsRef.current.lat,
+            lng: coordsRef.current.lng,
+            limit: 8,
+          },
+          controller.signal
+        );
+        if (controller.signal.aborted) {
+          return;
+        }
+        setResults(items);
+        setIsLoading(false);
+
+        if (
+          items.length === 0 &&
+          trimmed.length >= 3 &&
+          lastAutoLiveQueryRef.current !== trimmed.toLowerCase()
+        ) {
+          autoLiveTimerRef.current = window.setTimeout(() => {
+            lastAutoLiveQueryRef.current = trimmed.toLowerCase();
+            void executeLiveSearch(trimmed);
+          }, 500);
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setResults([]);
+          setIsLoading(false);
+        }
+      }
+    }, 250);
+
+    return () => {
+      clearPendingTimers();
+      suggestAbortRef.current?.abort();
+    };
+  }, [query]);
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     await executeLiveSearch(query);
   };
 
   const handleClear = () => {
+    clearPendingTimers();
     suggestAbortRef.current?.abort();
     liveAbortRef.current?.abort();
+    lastAutoLiveQueryRef.current = '';
     setQuery('');
     setDisplayedQuery('');
     setResults([]);
